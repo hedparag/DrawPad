@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Online Drawing Pad - Interactive Teaching Blackboard</title>
+  <meta name="description" content="A lightweight, high-performance browser-based drawing pad and teaching blackboard for educators and creators. Draw, write, and export seamlessly.">
+  <link rel="stylesheet" href="style.css">
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Unified Top Toolbar -->
+      <aside class="toolbar-container" id="toolbar-container">
+        <!-- Logo, title, and menus on the left -->
+        <div class="toolbar-left">
+          <div class="logo-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2ZM12 20C7.58 20 4 16.42 4 12C4 10.82 4.26 9.7 4.72 8.68L9.38 13.34C9.76 13.72 10.28 13.93 10.82 13.93H11.5V15.5C11.5 16.33 12.17 17 13 17V18.5C13 19.33 13.67 20 14.5 20H12ZM17.92 16.38C17.65 15.86 17.1 15.5 16.5 15.5H15.5V13C15.5 12.17 14.83 11.5 14.5 11.5H10.5V9.5H12.5C13.33 9.5 14 8.83 14 8V6.5H15.5C16.88 6.5 18 7.62 18 9C18 9.87 17.54 10.63 16.85 11.06L17.85 14.06C18.23 14.7 18.26 15.58 17.92 16.38Z" fill="currentColor"/>
+            </svg>
+          </div>
+          <span class="app-title">DrawPad</span>
+          <div class="menu-bar">
+            <div class="menu-item">
+              <button class="menu-btn">File</button>
+              <div class="menu-dropdown">
+                <button id="menu-new-board">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                  <span>New Board</span>
+                </button>
+                <button id="menu-download">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span>Download PNG</span>
+                </button>
+                <hr class="menu-divider">
+                <button id="menu-clear">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+                  <span>Clear Canvas</span>
+                </button>
+              </div>
+            </div>
+            <div class="menu-item">
+              <button class="menu-btn">Edit</button>
+              <div class="menu-dropdown">
+                <button id="menu-undo">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"></path><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path></svg>
+                  <span>Undo</span>
+                </button>
+              </div>
+            </div>
+            <div class="menu-item">
+              <button class="menu-btn">View</button>
+              <div class="menu-dropdown">
+                <button id="menu-fullscreen">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
+                  <span>Toggle Full Screen</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center tools -->
+        <div class="toolbar-center">
+          <!-- Tool Selection -->
+          <div class="tool-section">
+            <div class="tool-grid">
+              <button id="tool-pencil" class="tool-btn active" title="Pencil Tool">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+                </svg>
+              </button>
+              <button id="tool-eraser" class="tool-btn" title="Eraser Tool">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 20H7L3 16C2 15 2 13 3 12L13 2L22 11L20 20Z"></path>
+                  <path d="M17 17H21"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Colors -->
+          <div class="tool-section">
+            <div class="color-palette">
+              <button class="color-swatch active" data-color="#1e293b" style="background-color: #1e293b;" title="Slate"></button>
+              <button class="color-swatch" data-color="#ef4444" style="background-color: #ef4444;" title="Red"></button>
+              <button class="color-swatch" data-color="#f97316" style="background-color: #f97316;" title="Orange"></button>
+              <button class="color-swatch" data-color="#eab308" style="background-color: #eab308;" title="Yellow"></button>
+              <button class="color-swatch" data-color="#22c55e" style="background-color: #22c55e;" title="Green"></button>
+              <button class="color-swatch" data-color="#3b82f6" style="background-color: #3b82f6;" title="Blue"></button>
+              <button class="color-swatch" data-color="#8b5cf6" style="background-color: #8b5cf6;" title="Purple"></button>
+              <button class="color-swatch" data-color="#ec4899" style="background-color: #ec4899;" title="Pink"></button>
+            </div>
+            
+            <div class="custom-color-picker-wrapper">
+              <label for="color-picker" class="custom-color-label">
+                <span id="color-preview" class="color-preview-circle"></span>
+                <span>Custom</span>
+              </label>
+              <input type="color" id="color-picker" value="#1e293b">
+            </div>
+          </div>
+
+          <!-- Brush Size -->
+          <div class="tool-section">
+            <div class="brush-size-slider-wrapper">
+              <input type="range" id="brush-size" min="1" max="20" value="5" class="slider">
+              <div class="brush-size-preview-container">
+                <div id="brush-size-preview"></div>
+              </div>
+              <span id="brush-size-val">5px</span>
+            </div>
+          </div>
+
+          <!-- Background Settings -->
+          <div class="tool-section">
+            <div class="bg-toggle-container">
+              <button id="bg-white" class="bg-btn active" title="White Background">
+                <span class="bg-preview white"></span>
+                <span>White</span>
+              </button>
+              <button id="bg-gray" class="bg-btn" title="Light Gray Background">
+                <span class="bg-preview gray"></span>
+                <span>Light Gray</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action buttons on the right -->
+        <div class="toolbar-right">
+          <button id="btn-undo" class="toolbar-action-btn" title="Undo (Ctrl+Z)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7v6h6"></path>
+              <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+            </svg>
+            <span>Undo</span>
+          </button>
+          <button id="btn-clear" class="toolbar-action-btn danger" title="Clear Entire Board">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h18"></path>
+              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+            </svg>
+            <span>Clear</span>
+          </button>
+          <button id="btn-download" class="toolbar-action-btn primary" title="Export drawing as PNG">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Download</span>
+          </button>
+          <button id="btn-fullscreen" class="toolbar-action-btn" title="Toggle Full Screen (F11)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-enter">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+            </svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-exit" style="display:none;">
+              <path d="M4 14h6v6m10-6h-6v6M4 10h6V4m10 6h-6V4"></path>
+            </svg>
+            <span>Fullscreen</span>
+          </button>
+        </div>
+
+        <!-- Toggle Toolbar Button -->
+        <button id="btn-toggle-toolbar" class="toolbar-toggle-btn" title="Toggle Toolbar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="18 15 12 9 6 15" class="arrow-icon"></polyline>
+          </svg>
+        </button>
+      </aside>
+
+      <!-- Canvas Wrapper -->
+      <section class="canvas-container">
+        <!-- Floating Exit Fullscreen Button -->
+        <button id="btn-exit-fullscreen-float" class="exit-fullscreen-float-btn" title="Exit Full Screen">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 14h6v6m10-6h-6v6M4 10h6V4m10 6h-6V4"></path>
+          </svg>
+        </button>
+
+        <div class="tabs-bar">
+          <div class="tabs-list" id="tabs-list">
+            <!-- Dynamic Tab Buttons will be inserted here -->
+          </div>
+          <button id="btn-add-tab" class="add-tab-btn" title="Add New Board">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="canvas-wrapper">
+          <canvas id="paint-canvas"></canvas>
+        </div>
+      </section>
+    </main>
+  </div>
+  
+  <script src="script.js"></script>
+</body>
+</html>
