@@ -337,51 +337,51 @@ document.addEventListener('DOMContentLoaded', () => {
   /**
    * Draws a single shape object on the canvas (pencil stroke or geometry shape)
    */
-  function drawShape(shape) {
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.strokeStyle = shape.color;
-    ctx.lineWidth = shape.size;
+  function drawShape(shape, targetCtx = ctx) {
+    targetCtx.globalCompositeOperation = 'source-over';
+    targetCtx.strokeStyle = shape.color;
+    targetCtx.lineWidth = shape.size;
     
     if (shape.type === 'pencil' && shape.points.length > 0) {
-      ctx.beginPath();
+      targetCtx.beginPath();
       if (shape.points.length === 1) {
-        ctx.arc(shape.points[0].x, shape.points[0].y, shape.size / 2, 0, Math.PI * 2);
-        ctx.fillStyle = shape.color;
-        ctx.fill();
+        targetCtx.arc(shape.points[0].x, shape.points[0].y, shape.size / 2, 0, Math.PI * 2);
+        targetCtx.fillStyle = shape.color;
+        targetCtx.fill();
       } else {
-        ctx.moveTo(shape.points[0].x, shape.points[0].y);
+        targetCtx.moveTo(shape.points[0].x, shape.points[0].y);
         let i = 1;
         for (i = 1; i < shape.points.length - 1; i++) {
           const xc = (shape.points[i].x + shape.points[i + 1].x) / 2;
           const yc = (shape.points[i].y + shape.points[i + 1].y) / 2;
-          ctx.quadraticCurveTo(shape.points[i].x, shape.points[i].y, xc, yc);
+          targetCtx.quadraticCurveTo(shape.points[i].x, shape.points[i].y, xc, yc);
         }
-        ctx.lineTo(shape.points[i].x, shape.points[i].y);
-        ctx.stroke();
+        targetCtx.lineTo(shape.points[i].x, shape.points[i].y);
+        targetCtx.stroke();
       }
     } else if (shape.type === 'line' && shape.startPoint && shape.endPoint) {
-      ctx.beginPath();
-      ctx.moveTo(shape.startPoint.x, shape.startPoint.y);
-      ctx.lineTo(shape.endPoint.x, shape.endPoint.y);
-      ctx.stroke();
+      targetCtx.beginPath();
+      targetCtx.moveTo(shape.startPoint.x, shape.startPoint.y);
+      targetCtx.lineTo(shape.endPoint.x, shape.endPoint.y);
+      targetCtx.stroke();
     } else if (shape.type === 'rectangle' && shape.startPoint && shape.endPoint) {
-      ctx.beginPath();
+      targetCtx.beginPath();
       const w = shape.endPoint.x - shape.startPoint.x;
       const h = shape.endPoint.y - shape.startPoint.y;
-      ctx.rect(shape.startPoint.x, shape.startPoint.y, w, h);
-      ctx.stroke();
+      targetCtx.rect(shape.startPoint.x, shape.startPoint.y, w, h);
+      targetCtx.stroke();
     } else if (shape.type === 'circle' && shape.startPoint && shape.endPoint) {
-      ctx.beginPath();
+      targetCtx.beginPath();
       const r = Math.hypot(shape.endPoint.x - shape.startPoint.x, shape.endPoint.y - shape.startPoint.y);
-      ctx.arc(shape.startPoint.x, shape.startPoint.y, r, 0, Math.PI * 2);
-      ctx.stroke();
+      targetCtx.arc(shape.startPoint.x, shape.startPoint.y, r, 0, Math.PI * 2);
+      targetCtx.stroke();
     } else if (shape.type === 'triangle' && shape.startPoint && shape.endPoint) {
-      ctx.beginPath();
-      ctx.moveTo((shape.startPoint.x + shape.endPoint.x) / 2, shape.startPoint.y);
-      ctx.lineTo(shape.startPoint.x, shape.endPoint.y);
-      ctx.lineTo(shape.endPoint.x, shape.endPoint.y);
-      ctx.closePath();
-      ctx.stroke();
+      targetCtx.beginPath();
+      targetCtx.moveTo((shape.startPoint.x + shape.endPoint.x) / 2, shape.startPoint.y);
+      targetCtx.lineTo(shape.startPoint.x, shape.endPoint.y);
+      targetCtx.lineTo(shape.endPoint.x, shape.endPoint.y);
+      targetCtx.closePath();
+      targetCtx.stroke();
     }
   }
 
@@ -907,10 +907,86 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   btnDownload.addEventListener('click', () => {
+    const activeTab = tabs.find(t => t.id === activeTabId);
+    if (!activeTab) return;
+
+    // Helper to get bounds of a single shape
+    function getShapeBounds(shape) {
+      let minX = Infinity, minY = Infinity;
+      let maxX = -Infinity, maxY = -Infinity;
+      const halfSize = shape.size / 2;
+
+      if (shape.type === 'pencil' && shape.points && shape.points.length > 0) {
+        shape.points.forEach(p => {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        });
+      } else if (['line', 'rectangle', 'triangle'].includes(shape.type) && shape.startPoint && shape.endPoint) {
+        const xs = [shape.startPoint.x, shape.endPoint.x];
+        const ys = [shape.startPoint.y, shape.endPoint.y];
+        minX = Math.min(...xs);
+        maxX = Math.max(...xs);
+        minY = Math.min(...ys);
+        maxY = Math.max(...ys);
+      } else if (shape.type === 'circle' && shape.startPoint && shape.endPoint) {
+        const r = Math.hypot(shape.endPoint.x - shape.startPoint.x, shape.endPoint.y - shape.startPoint.y);
+        minX = shape.startPoint.x - r;
+        maxX = shape.startPoint.x + r;
+        minY = shape.startPoint.y - r;
+        maxY = shape.startPoint.y + r;
+      }
+
+      return {
+        minX: minX - halfSize,
+        maxX: maxX + halfSize,
+        minY: minY - halfSize,
+        maxY: maxY + halfSize
+      };
+    }
+
+    // Compute bounding box of all shapes
+    let minX = Infinity, minY = Infinity;
+    let maxX = -Infinity, maxY = -Infinity;
+
+    activeTab.shapes.forEach(shape => {
+      const bounds = getShapeBounds(shape);
+      if (bounds.minX < minX) minX = bounds.minX;
+      if (bounds.maxX > maxX) maxX = bounds.maxX;
+      if (bounds.minY < minY) minY = bounds.minY;
+      if (bounds.maxY > maxY) maxY = bounds.maxY;
+    });
+
+    const padding = 40; // Add padding around the exported drawing area
+    
+    // Default to viewport bounds if no shapes drawn
+    if (activeTab.shapes.length === 0 || minX === Infinity) {
+      const container = canvas.parentElement;
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      minX = -panX;
+      minY = -panY;
+      maxX = -panX + width;
+      maxY = -panY + height;
+    } else {
+      minX -= padding;
+      minY -= padding;
+      maxX += padding;
+      maxY += padding;
+    }
+
+    const exportWidth = maxX - minX;
+    const exportHeight = maxY - minY;
+
     const exportCanvas = document.createElement('canvas');
-    exportCanvas.width = canvas.width;
-    exportCanvas.height = canvas.height;
+    const dpr = window.devicePixelRatio || 1;
+    exportCanvas.width = exportWidth * dpr;
+    exportCanvas.height = exportHeight * dpr;
     const exportCtx = exportCanvas.getContext('2d');
+    exportCtx.scale(dpr, dpr);
+    exportCtx.lineCap = 'round';
+    exportCtx.lineJoin = 'round';
 
     let bgFill = '#ffffff';
     if (currentBg === 'gray') bgFill = '#f1f5f9';
@@ -918,11 +994,17 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (currentBg === 'dark') bgFill = '#121824';
     
     exportCtx.fillStyle = bgFill;
-    exportCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
-    exportCtx.drawImage(canvas, 0, 0);
+    exportCtx.fillRect(0, 0, exportWidth, exportHeight);
+
+    // Render all shapes shifted to the relative coordinate space
+    exportCtx.save();
+    exportCtx.translate(-minX, -minY);
+    activeTab.shapes.forEach(shape => {
+      drawShape(shape, exportCtx);
+    });
+    exportCtx.restore();
 
     // Get active tab name for dynamic output filename
-    const activeTab = tabs.find(t => t.id === activeTabId);
     const filename = activeTab ? `${activeTab.name.toLowerCase().replace(/\s+/g, '-')}.png` : 'drawing-pad.png';
 
     const link = document.createElement('a');
