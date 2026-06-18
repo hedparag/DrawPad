@@ -62,6 +62,15 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentBg = 'white'; // 'white' | 'gray'
   let activeStroke = null; // Vector structure of current draw stroke
   
+  // Panning State
+  let isPanning = false;
+  let panStartX = 0;
+  let panStartY = 0;
+  let initialPanX = 0;
+  let initialPanY = 0;
+  let panX = 0;
+  let panY = 0;
+  
   // Coordinates
   let lastX = 0;
   let lastY = 0;
@@ -83,7 +92,9 @@ document.addEventListener('DOMContentLoaded', () => {
       name: name,
       shapes: [],
       undoStack: [],
-      currentBg: bg
+      currentBg: bg,
+      panX: 0,
+      panY: 0
     };
   }
 
@@ -96,6 +107,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const initialTab = createTabObject(initialId, 'Board 1', 'white');
     tabs.push(initialTab);
     activeTabId = initialId;
+    panX = 0;
+    panY = 0;
 
     // Resize and set sizes
     resizeCanvasViewport();
@@ -153,7 +166,11 @@ document.addEventListener('DOMContentLoaded', () => {
    */
   function updateCanvasStyle() {
     canvas.className = `bg-${currentBg}`;
-    canvas.style.cursor = currentTool === 'eraser' ? 'cell' : 'crosshair';
+    if (isPanning) {
+      canvas.style.cursor = 'grabbing';
+    } else {
+      canvas.style.cursor = currentTool === 'eraser' ? 'cell' : 'crosshair';
+    }
     
     // Update theme toggle buttons
     if (currentBg === 'white') {
@@ -368,6 +385,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const activeTab = tabs.find(t => t.id === activeTabId);
     if (!activeTab) return;
 
+    ctx.save();
+    ctx.translate(panX, panY);
+
     activeTab.shapes.forEach(shape => {
       drawShape(shape);
     });
@@ -375,6 +395,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (activeStroke) {
       drawShape(activeStroke);
     }
+
+    ctx.restore();
   }
 
   /**
@@ -391,8 +413,8 @@ document.addEventListener('DOMContentLoaded', () => {
       clientY = e.clientY;
     }
     return {
-      x: clientX - rect.left,
-      y: clientY - rect.top
+      x: clientX - rect.left - panX,
+      y: clientY - rect.top - panY
     };
   }
 
@@ -493,6 +515,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (activeTab) {
       activeTab.undoStack = [...undoStack];
       activeTab.currentBg = currentBg;
+      activeTab.panX = panX;
+      activeTab.panY = panY;
     }
     
     // Swap active ID
@@ -501,6 +525,8 @@ document.addEventListener('DOMContentLoaded', () => {
     
     if (nextTab) {
       currentBg = nextTab.currentBg;
+      panX = nextTab.panX || 0;
+      panY = nextTab.panY || 0;
       updateCanvasStyle();
       
       // Restore shapes and undoStack
@@ -518,6 +544,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (activeTab) {
       activeTab.undoStack = [...undoStack];
       activeTab.currentBg = currentBg;
+      activeTab.panX = panX;
+      activeTab.panY = panY;
     }
 
     const newId = Date.now().toString();
@@ -528,6 +556,8 @@ document.addEventListener('DOMContentLoaded', () => {
     activeTabId = newId;
     
     currentBg = 'white';
+    panX = 0;
+    panY = 0;
     updateCanvasStyle();
     
     undoStack = [];
@@ -561,6 +591,8 @@ document.addEventListener('DOMContentLoaded', () => {
       
       activeTabId = fallbackTab.id;
       currentBg = fallbackTab.currentBg;
+      panX = fallbackTab.panX || 0;
+      panY = fallbackTab.panY || 0;
       updateCanvasStyle();
       
       undoStack = [...fallbackTab.undoStack];
@@ -578,6 +610,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function startDrawing(e) {
     if (e.target.closest('.tabs-bar') || e.target.closest('.toolbar-container')) return;
+    
+    // Check for middle mouse button (button 1) to drag the entire canvas
+    if (e.button === 1) {
+      e.preventDefault();
+      isPanning = true;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+      initialPanX = panX;
+      initialPanY = panY;
+      updateCanvasStyle();
+      return;
+    }
+    
+    // Only allow drawing with left mouse click (button 0) or touch
+    if (e.button !== undefined && e.button !== 0) return;
     
     isDrawing = true;
     const coords = getCoordinates(e);
@@ -611,6 +658,21 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function performDrawing(e) {
+    if (isPanning) {
+      e.preventDefault();
+      const dx = e.clientX - panStartX;
+      const dy = e.clientY - panStartY;
+      panX = initialPanX + dx;
+      panY = initialPanY + dy;
+      
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab) {
+        activeTab.panX = panX;
+        activeTab.panY = panY;
+      }
+      redrawCanvas();
+      return;
+    }
     if (!isDrawing) return;
     e.preventDefault();
     
@@ -636,6 +698,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function stopDrawing() {
+    if (isPanning) {
+      isPanning = false;
+      updateCanvasStyle();
+      return;
+    }
     if (isDrawing) {
       isDrawing = false;
       if (activeStroke) {
