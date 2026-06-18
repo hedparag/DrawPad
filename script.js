@@ -27,7 +27,8 @@ document.addEventListener('DOMContentLoaded', () => {
   
   // Tools
   const toolPencil = document.getElementById('tool-pencil');
-  const toolEraser = document.getElementById('tool-eraser');
+  const toolEraserArea = document.getElementById('tool-eraser-area');
+  const toolEraserShape = document.getElementById('tool-eraser-shape');
   const shapesDropdownTrigger = document.getElementById('shapes-dropdown-trigger');
   const shapeSelectBtns = document.querySelectorAll('.shape-select-btn');
   
@@ -57,7 +58,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // App Drawing State
   let isDrawing = false;
-  let currentTool = 'pencil'; // 'pencil' | 'eraser'
+  let currentTool = 'pencil'; // 'pencil' | 'eraser-area' | 'eraser-shape'
   let currentColor = '#ffffff';
   let currentSize = 5;
   let currentBg = 'green'; // 'green' | 'white' | 'gray' | 'dark'
@@ -153,7 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
     brushSizePreview.style.width = `${currentSize}px`;
     brushSizePreview.style.height = `${currentSize}px`;
     
-    if (currentTool === 'eraser') {
+    if (currentTool === 'eraser-area' || currentTool === 'eraser-shape') {
       brushSizePreview.style.backgroundColor = '#94a3b8';
       brushSizePreview.style.border = '1px solid #475569';
     } else {
@@ -167,7 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isPanning) {
       canvas.style.cursor = 'grabbing';
     } else {
-      canvas.style.cursor = currentTool === 'eraser' ? 'cell' : 'crosshair';
+      canvas.style.cursor = (currentTool === 'eraser-area' || currentTool === 'eraser-shape') ? 'cell' : 'crosshair';
     }
     
     // Sync theme dropdown trigger and items
@@ -338,15 +339,25 @@ document.addEventListener('DOMContentLoaded', () => {
    * Draws a single shape object on the canvas (pencil stroke or geometry shape)
    */
   function drawShape(shape, targetCtx = ctx) {
-    targetCtx.globalCompositeOperation = 'source-over';
-    targetCtx.strokeStyle = shape.color;
+    targetCtx.save();
+    if (shape.type === 'eraser-area') {
+      targetCtx.globalCompositeOperation = 'destination-out';
+      targetCtx.strokeStyle = 'rgba(0,0,0,1)';
+    } else {
+      targetCtx.globalCompositeOperation = 'source-over';
+      targetCtx.strokeStyle = shape.color;
+    }
     targetCtx.lineWidth = shape.size;
     
-    if (shape.type === 'pencil' && shape.points.length > 0) {
+    if ((shape.type === 'pencil' || shape.type === 'eraser-area') && shape.points.length > 0) {
       targetCtx.beginPath();
       if (shape.points.length === 1) {
         targetCtx.arc(shape.points[0].x, shape.points[0].y, shape.size / 2, 0, Math.PI * 2);
-        targetCtx.fillStyle = shape.color;
+        if (shape.type === 'eraser-area') {
+          targetCtx.fillStyle = 'rgba(0,0,0,1)';
+        } else {
+          targetCtx.fillStyle = shape.color;
+        }
         targetCtx.fill();
       } else {
         targetCtx.moveTo(shape.points[0].x, shape.points[0].y);
@@ -383,6 +394,7 @@ document.addEventListener('DOMContentLoaded', () => {
       targetCtx.closePath();
       targetCtx.stroke();
     }
+    targetCtx.restore();
   }
 
   /**
@@ -642,10 +654,10 @@ document.addEventListener('DOMContentLoaded', () => {
     prevMidX = coords.x;
     prevMidY = coords.y;
     
-    if (currentTool === 'pencil') {
+    if (currentTool === 'pencil' || currentTool === 'eraser-area') {
       activeStroke = {
         id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
-        type: 'pencil',
+        type: currentTool,
         color: currentColor,
         size: currentSize,
         points: [{ x: coords.x, y: coords.y }]
@@ -661,7 +673,7 @@ document.addEventListener('DOMContentLoaded', () => {
         endPoint: { x: coords.x, y: coords.y }
       };
       redrawCanvas();
-    } else if (currentTool === 'eraser') {
+    } else if (currentTool === 'eraser-shape') {
       eraseAtPoint(coords.x, coords.y);
     }
   }
@@ -687,7 +699,7 @@ document.addEventListener('DOMContentLoaded', () => {
     
     const coords = getCoordinates(e);
     
-    if (currentTool === 'pencil' && activeStroke) {
+    if ((currentTool === 'pencil' || currentTool === 'eraser-area') && activeStroke) {
       activeStroke.points.push({ x: coords.x, y: coords.y });
       redrawCanvas();
       
@@ -701,7 +713,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (['line', 'rectangle', 'circle', 'triangle'].includes(currentTool) && activeStroke) {
       activeStroke.endPoint = { x: coords.x, y: coords.y };
       redrawCanvas();
-    } else if (currentTool === 'eraser') {
+    } else if (currentTool === 'eraser-shape') {
       eraseAtPoint(coords.x, coords.y);
     }
   }
@@ -743,7 +755,8 @@ document.addEventListener('DOMContentLoaded', () => {
   toolPencil.addEventListener('click', () => {
     currentTool = 'pencil';
     toolPencil.classList.add('active');
-    toolEraser.classList.remove('active');
+    toolEraserArea.classList.remove('active');
+    toolEraserShape.classList.remove('active');
     shapeSelectBtns.forEach(b => b.classList.remove('active'));
     if (shapesDropdownTrigger) {
       shapesDropdownTrigger.querySelector('.shape-icon-preview').textContent = '📐';
@@ -753,9 +766,24 @@ document.addEventListener('DOMContentLoaded', () => {
     updateBrushSizePreview();
   });
 
-  toolEraser.addEventListener('click', () => {
-    currentTool = 'eraser';
-    toolEraser.classList.add('active');
+  toolEraserArea.addEventListener('click', () => {
+    currentTool = 'eraser-area';
+    toolEraserArea.classList.add('active');
+    toolEraserShape.classList.remove('active');
+    toolPencil.classList.remove('active');
+    shapeSelectBtns.forEach(b => b.classList.remove('active'));
+    if (shapesDropdownTrigger) {
+      shapesDropdownTrigger.querySelector('.shape-icon-preview').textContent = '📐';
+      shapesDropdownTrigger.querySelector('span:not(.shape-icon-preview)').textContent = 'Shapes';
+    }
+    updateCanvasStyle();
+    updateBrushSizePreview();
+  });
+
+  toolEraserShape.addEventListener('click', () => {
+    currentTool = 'eraser-shape';
+    toolEraserShape.classList.add('active');
+    toolEraserArea.classList.remove('active');
     toolPencil.classList.remove('active');
     shapeSelectBtns.forEach(b => b.classList.remove('active'));
     if (shapesDropdownTrigger) {
@@ -771,7 +799,8 @@ document.addEventListener('DOMContentLoaded', () => {
       currentTool = btn.dataset.shape;
       
       toolPencil.classList.remove('active');
-      toolEraser.classList.remove('active');
+      toolEraserArea.classList.remove('active');
+      toolEraserShape.classList.remove('active');
       shapeSelectBtns.forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       
@@ -788,10 +817,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   colorSwatches.forEach(swatch => {
     swatch.addEventListener('click', () => {
-      if (currentTool === 'eraser') {
+      if (currentTool === 'eraser-area' || currentTool === 'eraser-shape') {
         currentTool = 'pencil';
         toolPencil.classList.add('active');
-        toolEraser.classList.remove('active');
+        toolEraserArea.classList.remove('active');
+        toolEraserShape.classList.remove('active');
       }
       
       colorSwatches.forEach(s => s.classList.remove('active'));
@@ -808,10 +838,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   colorPicker.addEventListener('input', (e) => {
-    if (currentTool === 'eraser') {
+    if (currentTool === 'eraser-area' || currentTool === 'eraser-shape') {
       currentTool = 'pencil';
       toolPencil.classList.add('active');
-      toolEraser.classList.remove('active');
+      toolEraserArea.classList.remove('active');
+      toolEraserShape.classList.remove('active');
     }
     colorSwatches.forEach(s => s.classList.remove('active'));
     
