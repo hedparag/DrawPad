@@ -33,6 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const colorSwatches = document.querySelectorAll('.color-swatch');
   const colorPicker = document.getElementById('color-picker');
   const colorPreview = document.getElementById('color-preview');
+  const colorPreviewCustom = document.getElementById('color-preview-custom');
   
   // Brush Size
   const brushSizeSlider = document.getElementById('brush-size');
@@ -612,6 +613,7 @@ document.addEventListener('DOMContentLoaded', () => {
       currentColor = swatch.getAttribute('data-color');
       colorPicker.value = currentColor;
       colorPreview.style.backgroundColor = currentColor;
+      if (colorPreviewCustom) colorPreviewCustom.style.backgroundColor = currentColor;
       
       updateCanvasStyle();
       updateBrushSizePreview();
@@ -626,6 +628,7 @@ document.addEventListener('DOMContentLoaded', () => {
     
     currentColor = e.target.value;
     colorPreview.style.backgroundColor = currentColor;
+    if (colorPreviewCustom) colorPreviewCustom.style.backgroundColor = currentColor;
     
     updateCanvasStyle();
     updateBrushSizePreview();

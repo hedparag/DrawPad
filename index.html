@@ -85,25 +85,34 @@
             </div>
           </div>
 
-          <!-- Colors -->
-          <div class="tool-section">
-            <div class="color-palette">
-              <button class="color-swatch active" data-color="#1e293b" style="background-color: #1e293b;" title="Slate"></button>
-              <button class="color-swatch" data-color="#ef4444" style="background-color: #ef4444;" title="Red"></button>
-              <button class="color-swatch" data-color="#f97316" style="background-color: #f97316;" title="Orange"></button>
-              <button class="color-swatch" data-color="#eab308" style="background-color: #eab308;" title="Yellow"></button>
-              <button class="color-swatch" data-color="#22c55e" style="background-color: #22c55e;" title="Green"></button>
-              <button class="color-swatch" data-color="#3b82f6" style="background-color: #3b82f6;" title="Blue"></button>
-              <button class="color-swatch" data-color="#8b5cf6" style="background-color: #8b5cf6;" title="Purple"></button>
-              <button class="color-swatch" data-color="#ec4899" style="background-color: #ec4899;" title="Pink"></button>
-            </div>
-            
-            <div class="custom-color-picker-wrapper">
-              <label for="color-picker" class="custom-color-label">
-                <span id="color-preview" class="color-preview-circle"></span>
-                <span>Custom</span>
-              </label>
-              <input type="color" id="color-picker" value="#1e293b">
+          <!-- Colors Dropdown -->
+          <div class="menu-item color-dropdown-wrapper">
+            <button class="menu-btn color-dropdown-trigger" id="color-dropdown-trigger">
+              <span id="color-preview" class="color-preview-circle" style="background-color: #1e293b;"></span>
+              <span>Color</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="dropdown-chevron">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="menu-dropdown color-dropdown-panel">
+              <div class="color-palette">
+                <button class="color-swatch active" data-color="#1e293b" style="background-color: #1e293b;" title="Slate"></button>
+                <button class="color-swatch" data-color="#ef4444" style="background-color: #ef4444;" title="Red"></button>
+                <button class="color-swatch" data-color="#f97316" style="background-color: #f97316;" title="Orange"></button>
+                <button class="color-swatch" data-color="#eab308" style="background-color: #eab308;" title="Yellow"></button>
+                <button class="color-swatch" data-color="#22c55e" style="background-color: #22c55e;" title="Green"></button>
+                <button class="color-swatch" data-color="#3b82f6" style="background-color: #3b82f6;" title="Blue"></button>
+                <button class="color-swatch" data-color="#8b5cf6" style="background-color: #8b5cf6;" title="Purple"></button>
+                <button class="color-swatch" data-color="#ec4899" style="background-color: #ec4899;" title="Pink"></button>
+              </div>
+              <hr class="menu-divider">
+              <div class="custom-color-picker-wrapper">
+                <label for="color-picker" class="custom-color-label">
+                  <span id="color-preview-custom" class="color-preview-circle" style="background-color: #1e293b;"></span>
+                  <span>Custom Color</span>
+                </label>
+                <input type="color" id="color-picker" value="#1e293b">
+              </div>
             </div>
           </div>
 

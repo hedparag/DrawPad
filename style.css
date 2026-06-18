@@ -180,6 +180,37 @@ button, input {
   margin: 6px 0;
 }
 
+/* Color Dropdown Overrides */
+.color-dropdown-trigger {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-dropdown-panel {
+  padding: 12px !important;
+  min-width: 200px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+}
+
+.color-dropdown-panel .color-palette {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 8px !important;
+}
+
+.dropdown-chevron {
+  color: var(--text-muted);
+  transition: transform var(--transition-fast);
+  flex-shrink: 0;
+}
+
+.menu-item:hover .dropdown-chevron {
+  transform: rotate(180deg);
+}
+
 .header-left {
   display: flex;
   align-items: center;
