@@ -507,7 +507,7 @@ document.addEventListener('DOMContentLoaded', () => {
       
       // Tab Selection click
       tabItem.addEventListener('click', (e) => {
-        if (e.target !== closeBtn && !titleSpan.contains(e.target)) {
+        if (e.target !== closeBtn && (titleSpan.contentEditable !== 'true' || !titleSpan.contains(e.target))) {
           switchTab(tab.id);
         }
       });
