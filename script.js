@@ -57,6 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentColor = '#1e293b';
   let currentSize = 5;
   let currentBg = 'white'; // 'white' | 'gray'
+  let activeStroke = null; // Vector structure of current draw stroke
   
   // Coordinates
   let lastX = 0;
@@ -69,16 +70,15 @@ document.addEventListener('DOMContentLoaded', () => {
   let tabs = [];
   let activeTabId = null;
   let undoStack = []; // Current active tab's undo stack
-
+  
   /**
-   * Creates a new tab object
+   * Creates a new tab object storing vector shapes
    */
   function createTabObject(id, name, bg = 'white') {
-    const offscreenCanvas = document.createElement('canvas');
     return {
       id: id,
       name: name,
-      canvas: offscreenCanvas,
+      shapes: [],
       undoStack: [],
       currentBg: bg
     };
@@ -106,7 +106,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   /**
-   * Resizes the main canvas viewport and all tab offscreen canvases without losing drawings
+   * Resizes the main canvas viewport and redraws the vectors scale-independently
    */
   function resizeCanvasViewport() {
     const container = canvas.parentElement;
@@ -114,16 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const height = container.clientHeight;
     const dpr = window.devicePixelRatio || 1;
     
-    // 1. If active tab is initialized, snapshot current canvas
-    let currentDrawingCopy = null;
-    if (activeTabId) {
-      currentDrawingCopy = document.createElement('canvas');
-      currentDrawingCopy.width = canvas.width;
-      currentDrawingCopy.height = canvas.height;
-      currentDrawingCopy.getContext('2d').drawImage(canvas, 0, 0);
-    }
-    
-    // 2. Resize Main Canvas
+    // Resize main canvas
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     canvas.width = width * dpr;
@@ -133,44 +124,8 @@ document.addEventListener('DOMContentLoaded', () => {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     
-    // 3. Resize all tabs offscreen canvases
-    tabs.forEach(tab => {
-      if (tab.id === activeTabId && currentDrawingCopy) {
-        // Update active tab canvas with the snapshot
-        tab.canvas.width = canvas.width;
-        tab.canvas.height = canvas.height;
-        tab.canvas.getContext('2d').drawImage(currentDrawingCopy, 0, 0);
-      } else {
-        // For inactive tabs, resize and scale old content
-        const temp = document.createElement('canvas');
-        temp.width = tab.canvas.width;
-        temp.height = tab.canvas.height;
-        temp.getContext('2d').drawImage(tab.canvas, 0, 0);
-        
-        tab.canvas.width = canvas.width;
-        tab.canvas.height = canvas.height;
-        
-        if (temp.width > 0 && temp.height > 0) {
-          tab.canvas.getContext('2d').drawImage(temp, 0, 0, temp.width, temp.height, 0, 0, canvas.width, canvas.height);
-        }
-      }
-    });
-    
-    // 4. Restore active tab drawing to main canvas
-    if (activeTabId) {
-      const activeTab = tabs.find(t => t.id === activeTabId);
-      if (activeTab) {
-        ctx.drawImage(activeTab.canvas, 0, 0, canvas.width / dpr, canvas.height / dpr);
-        
-        // Re-align last state in the undo history stack to new size
-        if (undoStack.length > 0) {
-          const state = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          undoStack[undoStack.length - 1] = state;
-        }
-      }
-    }
-    
     updateCanvasStyle();
+    redrawCanvas();
   }
 
   /**
@@ -208,45 +163,150 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   /**
-   * Saves snapshot of canvas to local Undo stack
+   * Saves snapshot of shapes array to local Undo stack
    */
   function saveState() {
+    const activeTab = tabs.find(t => t.id === activeTabId);
+    if (!activeTab) return;
+
+    // Deep copy shapes array to prevent reference pollution
+    const shapesSnapshot = JSON.parse(JSON.stringify(activeTab.shapes));
+    
     if (undoStack.length >= historyLimit) {
       undoStack.shift();
     }
-    const state = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    undoStack.push(state);
+    undoStack.push(shapesSnapshot);
     
-    // Sync current state into the active tab's offscreen canvas
-    const activeTab = tabs.find(t => t.id === activeTabId);
-    if (activeTab) {
-      activeTab.canvas.width = canvas.width;
-      activeTab.canvas.height = canvas.height;
-      activeTab.canvas.getContext('2d').drawImage(canvas, 0, 0);
-      activeTab.undoStack = [...undoStack];
-    }
-    
+    activeTab.undoStack = [...undoStack];
     btnUndo.disabled = undoStack.length <= 1;
   }
 
   /**
-   * Reverts to the previous canvas state
+   * Reverts to the previous shapes snapshot
    */
   function undo() {
     if (undoStack.length > 1) {
       undoStack.pop();
       const prevState = undoStack[undoStack.length - 1];
-      ctx.putImageData(prevState, 0, 0);
       
-      // Update active tab offscreen representation
       const activeTab = tabs.find(t => t.id === activeTabId);
       if (activeTab) {
-        activeTab.canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
-        activeTab.canvas.getContext('2d').drawImage(canvas, 0, 0);
+        activeTab.shapes = JSON.parse(JSON.stringify(prevState));
         activeTab.undoStack = [...undoStack];
       }
       
       btnUndo.disabled = undoStack.length <= 1;
+      redrawCanvas();
+    }
+  }
+
+  /**
+   * Computes the shortest distance from point p to line segment (a, b)
+   */
+  function getDistanceToSegment(p, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    
+    if (dx === 0 && dy === 0) {
+      return Math.hypot(p.x - a.x, p.y - a.y);
+    }
+    
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
+    t = Math.max(0, Math.min(1, t));
+    
+    const closestX = a.x + t * dx;
+    const closestY = a.y + t * dy;
+    
+    return Math.hypot(p.x - closestX, p.y - closestY);
+  }
+
+  /**
+   * Erases a whole shape if the coordinates overlap any segments of it
+   */
+  function eraseAtPoint(x, y) {
+    const activeTab = tabs.find(t => t.id === activeTabId);
+    if (!activeTab || !activeTab.shapes) return;
+
+    let hitIndex = -1;
+    // Eraser brush radius. Bigger sizing allows easier hits.
+    const tolerance = Math.max(12, currentSize * 1.5);
+
+    // Look from newest to oldest shape to prioritize top drawings
+    for (let s = activeTab.shapes.length - 1; s >= 0; s--) {
+      const shape = activeTab.shapes[s];
+      if (shape.type === 'pencil' && shape.points.length > 0) {
+        if (shape.points.length === 1) {
+          const dist = Math.hypot(x - shape.points[0].x, y - shape.points[0].y);
+          if (dist < (shape.size / 2) + tolerance) {
+            hitIndex = s;
+            break;
+          }
+        } else {
+          for (let p = 0; p < shape.points.length - 1; p++) {
+            const dist = getDistanceToSegment({ x, y }, shape.points[p], shape.points[p + 1]);
+            if (dist < (shape.size / 2) + tolerance) {
+              hitIndex = s;
+              break;
+            }
+          }
+        }
+      }
+      if (hitIndex !== -1) break;
+    }
+
+    if (hitIndex !== -1) {
+      activeTab.shapes.splice(hitIndex, 1);
+      saveState();
+      redrawCanvas();
+    }
+  }
+
+  /**
+   * Draws a single shape object on the canvas using quadratic curve smoothing
+   */
+  function drawShape(shape) {
+    if (shape.type === 'pencil' && shape.points.length > 0) {
+      ctx.beginPath();
+      
+      if (shape.points.length === 1) {
+        ctx.arc(shape.points[0].x, shape.points[0].y, shape.size / 2, 0, Math.PI * 2);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = shape.color;
+        ctx.fill();
+      } else {
+        ctx.moveTo(shape.points[0].x, shape.points[0].y);
+        
+        let i = 1;
+        for (i = 1; i < shape.points.length - 1; i++) {
+          const xc = (shape.points[i].x + shape.points[i + 1].x) / 2;
+          const yc = (shape.points[i].y + shape.points[i + 1].y) / 2;
+          ctx.quadraticCurveTo(shape.points[i].x, shape.points[i].y, xc, yc);
+        }
+        ctx.lineTo(shape.points[i].x, shape.points[i].y);
+        
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = shape.color;
+        ctx.lineWidth = shape.size;
+        ctx.stroke();
+      }
+    }
+  }
+
+  /**
+   * Clears context and redraws all shapes + the active stroke
+   */
+  function redrawCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    const activeTab = tabs.find(t => t.id === activeTabId);
+    if (!activeTab) return;
+
+    activeTab.shapes.forEach(shape => {
+      drawShape(shape);
+    });
+
+    if (activeStroke) {
+      drawShape(activeStroke);
     }
   }
 
@@ -361,17 +421,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function switchTab(newTabId) {
     if (activeTabId === newTabId) return;
     
-    // 1. Save current active tab state to its offscreen canvas
+    // Save current active tab state
     const activeTab = tabs.find(t => t.id === activeTabId);
     if (activeTab) {
-      activeTab.canvas.width = canvas.width;
-      activeTab.canvas.height = canvas.height;
-      activeTab.canvas.getContext('2d').drawImage(canvas, 0, 0);
       activeTab.undoStack = [...undoStack];
       activeTab.currentBg = currentBg;
     }
     
-    // 2. Swap active ID
+    // Swap active ID
     activeTabId = newTabId;
     const nextTab = tabs.find(t => t.id === activeTabId);
     
@@ -379,26 +436,19 @@ document.addEventListener('DOMContentLoaded', () => {
       currentBg = nextTab.currentBg;
       updateCanvasStyle();
       
-      // Clear main canvas & restore drawing
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const dpr = window.devicePixelRatio || 1;
-      ctx.drawImage(nextTab.canvas, 0, 0, canvas.width / dpr, canvas.height / dpr);
-      
-      // Restore undo history
+      // Restore shapes and undoStack
       undoStack = [...nextTab.undoStack];
       btnUndo.disabled = undoStack.length <= 1;
+      
+      redrawCanvas();
     }
     
     renderTabs();
   }
 
   function addTab() {
-    // Save current active tab state first
     const activeTab = tabs.find(t => t.id === activeTabId);
     if (activeTab) {
-      activeTab.canvas.width = canvas.width;
-      activeTab.canvas.height = canvas.height;
-      activeTab.canvas.getContext('2d').drawImage(canvas, 0, 0);
       activeTab.undoStack = [...undoStack];
       activeTab.currentBg = currentBg;
     }
@@ -407,27 +457,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const tabName = `Board ${tabs.length + 1}`;
     const newTab = createTabObject(newId, tabName, 'white');
     
-    // Initialize size of the offscreen canvas
-    newTab.canvas.width = canvas.width;
-    newTab.canvas.height = canvas.height;
-
     tabs.push(newTab);
     activeTabId = newId;
     
-    // Set default drawing settings
     currentBg = 'white';
     updateCanvasStyle();
     
-    // Clear viewport
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    // Set clean first undo history state
     undoStack = [];
     saveState();
     
+    redrawCanvas();
     renderTabs();
     
-    // Scroll tabs bar to the end
     setTimeout(() => {
       tabsList.scrollLeft = tabsList.scrollWidth;
     }, 50);
@@ -447,7 +488,6 @@ document.addEventListener('DOMContentLoaded', () => {
     
     tabs.splice(targetIdx, 1);
     
-    // If we closed the active tab, switch focus to another remaining tab
     if (activeTabId === tabIdToDelete) {
       const fallbackIdx = Math.max(0, targetIdx - 1);
       const fallbackTab = tabs[fallbackIdx];
@@ -456,12 +496,10 @@ document.addEventListener('DOMContentLoaded', () => {
       currentBg = fallbackTab.currentBg;
       updateCanvasStyle();
       
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const dpr = window.devicePixelRatio || 1;
-      ctx.drawImage(fallbackTab.canvas, 0, 0, canvas.width / dpr, canvas.height / dpr);
-      
       undoStack = [...fallbackTab.undoStack];
       btnUndo.disabled = undoStack.length <= 1;
+      
+      redrawCanvas();
     }
     
     renderTabs();
@@ -472,7 +510,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
 
   function startDrawing(e) {
-    // Avoid drawing if the event came from tab renames or blur actions
     if (e.target.closest('.tabs-bar') || e.target.closest('.toolbar-container')) return;
     
     isDrawing = true;
@@ -482,21 +519,18 @@ document.addEventListener('DOMContentLoaded', () => {
     prevMidX = coords.x;
     prevMidY = coords.y;
     
-    // Draw a single dot immediately on click/press
-    ctx.beginPath();
-    ctx.moveTo(coords.x, coords.y);
-    ctx.lineTo(coords.x, coords.y);
-    
-    if (currentTool === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = currentSize * 2;
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = currentColor;
-      ctx.lineWidth = currentSize;
+    if (currentTool === 'pencil') {
+      activeStroke = {
+        id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
+        type: 'pencil',
+        color: currentColor,
+        size: currentSize,
+        points: [{ x: coords.x, y: coords.y }]
+      };
+      redrawCanvas();
+    } else if (currentTool === 'eraser') {
+      eraseAtPoint(coords.x, coords.y);
     }
-    
-    ctx.stroke();
   }
 
   function performDrawing(e) {
@@ -505,36 +539,34 @@ document.addEventListener('DOMContentLoaded', () => {
     
     const coords = getCoordinates(e);
     
-    // Smooth curves using midpoint quadratic interpolation
-    const midX = (lastX + coords.x) / 2;
-    const midY = (lastY + coords.y) / 2;
-    
-    ctx.beginPath();
-    ctx.moveTo(prevMidX, prevMidY);
-    ctx.quadraticCurveTo(lastX, lastY, midX, midY);
-    
-    if (currentTool === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = currentSize * 2;
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = currentColor;
-      ctx.lineWidth = currentSize;
+    if (currentTool === 'pencil' && activeStroke) {
+      activeStroke.points.push({ x: coords.x, y: coords.y });
+      redrawCanvas();
+      
+      // Update intermediate midpoints
+      const midX = (lastX + coords.x) / 2;
+      const midY = (lastY + coords.y) / 2;
+      prevMidX = midX;
+      prevMidY = midY;
+      lastX = coords.x;
+      lastY = coords.y;
+    } else if (currentTool === 'eraser') {
+      eraseAtPoint(coords.x, coords.y);
     }
-    
-    ctx.stroke();
-    
-    // Advance tracking points
-    prevMidX = midX;
-    prevMidY = midY;
-    lastX = coords.x;
-    lastY = coords.y;
   }
 
   function stopDrawing() {
     if (isDrawing) {
       isDrawing = false;
-      saveState();
+      if (currentTool === 'pencil' && activeStroke) {
+        const activeTab = tabs.find(t => t.id === activeTabId);
+        if (activeTab) {
+          activeTab.shapes.push(activeStroke);
+        }
+        activeStroke = null;
+        saveState();
+        redrawCanvas();
+      }
     }
   }
 
@@ -643,8 +675,12 @@ document.addEventListener('DOMContentLoaded', () => {
   btnClear.addEventListener('click', () => {
     const confirmation = confirm('Are you sure you want to clear this whiteboard? This action cannot be undone.');
     if (confirmation) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab) {
+        activeTab.shapes = [];
+      }
       saveState();
+      redrawCanvas();
     }
   });
 
