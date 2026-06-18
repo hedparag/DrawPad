@@ -42,9 +42,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const brushSizeVal = document.getElementById('brush-size-val');
   const brushSizePreview = document.getElementById('brush-size-preview');
   
-  // Canvas Background Toggle
-  const bgWhiteBtn = document.getElementById('bg-white');
-  const bgGrayBtn = document.getElementById('bg-gray');
+  // Theme Toggle Dropdown
+  const themeDropdownTrigger = document.getElementById('theme-dropdown-trigger');
+  const themePreview = document.getElementById('theme-preview');
+  const themeSelectBtns = document.querySelectorAll('.theme-select-btn');
 
   // Collapsible Toolbar Toggles
   const btnToggleToolbar = document.getElementById('btn-toggle-toolbar');
@@ -57,9 +58,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // App Drawing State
   let isDrawing = false;
   let currentTool = 'pencil'; // 'pencil' | 'eraser'
-  let currentColor = '#1e293b';
+  let currentColor = '#ffffff';
   let currentSize = 5;
-  let currentBg = 'white'; // 'white' | 'gray'
+  let currentBg = 'green'; // 'green' | 'white' | 'gray' | 'dark'
   let activeStroke = null; // Vector structure of current draw stroke
   
   // Panning State
@@ -86,7 +87,7 @@ document.addEventListener('DOMContentLoaded', () => {
   /**
    * Creates a new tab object storing vector shapes
    */
-  function createTabObject(id, name, bg = 'white') {
+  function createTabObject(id, name, bg = 'green') {
     return {
       id: id,
       name: name,
@@ -104,7 +105,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function initApp() {
     // Setup initial tab
     const initialId = Date.now().toString();
-    const initialTab = createTabObject(initialId, 'Board 1', 'white');
+    const initialTab = createTabObject(initialId, 'Board 1', 'green');
     tabs.push(initialTab);
     activeTabId = initialId;
     panX = 0;
@@ -161,9 +162,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  /**
-   * Syncs active background classes on canvas
-   */
   function updateCanvasStyle() {
     canvas.className = `bg-${currentBg}`;
     if (isPanning) {
@@ -172,14 +170,25 @@ document.addEventListener('DOMContentLoaded', () => {
       canvas.style.cursor = currentTool === 'eraser' ? 'cell' : 'crosshair';
     }
     
-    // Update theme toggle buttons
-    if (currentBg === 'white') {
-      bgWhiteBtn.classList.add('active');
-      bgGrayBtn.classList.remove('active');
-    } else {
-      bgGrayBtn.classList.add('active');
-      bgWhiteBtn.classList.remove('active');
+    // Sync theme dropdown trigger and items
+    if (themePreview && themeDropdownTrigger) {
+      themePreview.className = `theme-preview-circle bg-${currentBg}`;
+      
+      const labelSpan = themeDropdownTrigger.querySelector('span:not(#theme-preview)');
+      let themeLabel = 'Green Board';
+      if (currentBg === 'white') themeLabel = 'Whiteboard';
+      else if (currentBg === 'gray') themeLabel = 'Light Gray';
+      else if (currentBg === 'dark') themeLabel = 'Dark Slate';
+      if (labelSpan) labelSpan.textContent = themeLabel;
     }
+    
+    themeSelectBtns.forEach(btn => {
+      if (btn.dataset.theme === currentBg) {
+        btn.classList.add('active');
+      } else {
+        btn.classList.remove('active');
+      }
+    });
   }
 
   /**
@@ -819,20 +828,50 @@ document.addEventListener('DOMContentLoaded', () => {
     updateBrushSizePreview();
   });
 
-  bgWhiteBtn.addEventListener('click', () => {
-    currentBg = 'white';
-    updateCanvasStyle();
-    // Persist bg choice to active tab
-    const activeTab = tabs.find(t => t.id === activeTabId);
-    if (activeTab) activeTab.currentBg = 'white';
-  });
-
-  bgGrayBtn.addEventListener('click', () => {
-    currentBg = 'gray';
-    updateCanvasStyle();
-    // Persist bg choice to active tab
-    const activeTab = tabs.find(t => t.id === activeTabId);
-    if (activeTab) activeTab.currentBg = 'gray';
+  themeSelectBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const selectedTheme = btn.dataset.theme;
+      currentBg = selectedTheme;
+      
+      // Smart color swap for visibility
+      const isDarkBg = ['green', 'dark'].includes(currentBg);
+      const isLightColor = ['#ffffff', '#eab308'].includes(currentColor.toLowerCase());
+      
+      if (isDarkBg && !isLightColor) {
+        // Switch to white if drawing on dark board with a dark color
+        currentColor = '#ffffff';
+        colorPicker.value = '#ffffff';
+        colorPreview.style.backgroundColor = '#ffffff';
+        if (colorPreviewCustom) colorPreviewCustom.style.backgroundColor = '#ffffff';
+        
+        // Update active swatch
+        colorSwatches.forEach(swatch => {
+          if (swatch.dataset.color === '#ffffff') swatch.classList.add('active');
+          else swatch.classList.remove('active');
+        });
+      } else if (!isDarkBg && isLightColor) {
+        // Switch to slate if drawing on white board with a light color
+        currentColor = '#1e293b';
+        colorPicker.value = '#1e293b';
+        colorPreview.style.backgroundColor = '#1e293b';
+        if (colorPreviewCustom) colorPreviewCustom.style.backgroundColor = '#1e293b';
+        
+        // Update active swatch
+        colorSwatches.forEach(swatch => {
+          if (swatch.dataset.color === '#1e293b') swatch.classList.add('active');
+          else swatch.classList.remove('active');
+        });
+      }
+      
+      updateCanvasStyle();
+      updateBrushSizePreview();
+      
+      // Persist theme choice to active tab
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab) activeTab.currentBg = selectedTheme;
+      
+      redrawCanvas();
+    });
   });
 
   // Add tab button action
@@ -873,7 +912,11 @@ document.addEventListener('DOMContentLoaded', () => {
     exportCanvas.height = canvas.height;
     const exportCtx = exportCanvas.getContext('2d');
 
-    const bgFill = currentBg === 'gray' ? '#f1f5f9' : '#ffffff';
+    let bgFill = '#ffffff';
+    if (currentBg === 'gray') bgFill = '#f1f5f9';
+    else if (currentBg === 'green') bgFill = '#0d3822';
+    else if (currentBg === 'dark') bgFill = '#121824';
+    
     exportCtx.fillStyle = bgFill;
     exportCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
     exportCtx.drawImage(canvas, 0, 0);

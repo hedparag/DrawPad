@@ -39,6 +39,8 @@
   /* Blackboard Canvas Backgrounds */
   --canvas-white: #ffffff;
   --canvas-gray: #f1f5f9;
+  --canvas-green: #0d3822; /* Deep eye-friendly chalkboard green */
+  --canvas-dark: #121824;  /* Premium dark slate */
 }
 
 /* ==========================================================================
@@ -904,6 +906,98 @@ button, input {
 
 #paint-canvas.bg-gray {
   background-color: var(--canvas-gray);
+}
+
+#paint-canvas.bg-green {
+  background-color: var(--canvas-green);
+}
+
+#paint-canvas.bg-dark {
+  background-color: var(--canvas-dark);
+}
+
+/* Theme Dropdown Styles */
+.theme-dropdown-trigger {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-dropdown-panel {
+  padding: 6px 0 !important;
+  min-width: 140px !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.theme-select-btn {
+  background: none;
+  border: none;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-main);
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+  width: 100%;
+}
+
+.theme-select-btn:hover, .theme-select-btn.active {
+  background-color: var(--bg-app);
+  color: var(--primary);
+}
+
+.theme-swatch-preview {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.theme-swatch-preview.green {
+  background-color: var(--canvas-green);
+}
+
+.theme-swatch-preview.white {
+  background-color: var(--canvas-white);
+}
+
+.theme-swatch-preview.gray {
+  background-color: var(--canvas-gray);
+}
+
+.theme-swatch-preview.dark {
+  background-color: var(--canvas-dark);
+}
+
+.theme-preview-circle {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-color);
+  display: inline-block;
+}
+
+.theme-preview-circle.bg-green {
+  background-color: var(--canvas-green);
+}
+
+.theme-preview-circle.bg-white {
+  background-color: var(--canvas-white);
+}
+
+.theme-preview-circle.bg-gray {
+  background-color: var(--canvas-gray);
+}
+
+.theme-preview-circle.bg-dark {
+  background-color: var(--canvas-dark);
 }
 
 /* Floating Exit Fullscreen Button */
