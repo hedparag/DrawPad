@@ -324,6 +324,42 @@ document.addEventListener('DOMContentLoaded', () => {
           hitIndex = s;
           break;
         }
+      } else if (shape.type === 'polygon' && shape.startPoint && shape.endPoint) {
+        const cx = shape.startPoint.x;
+        const cy = shape.startPoint.y;
+        const r = Math.hypot(shape.endPoint.x - cx, shape.endPoint.y - cy);
+        const sides = shape.sides || 5;
+        const pts = [];
+        for (let i = 0; i < sides; i++) {
+          const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
+          pts.push({ x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) });
+        }
+        for (let i = 0; i < sides; i++) {
+          const p1 = pts[i];
+          const p2 = pts[(i + 1) % sides];
+          const dist = getDistanceToSegment({ x, y }, p1, p2);
+          if (dist < (shape.size / 2) + tolerance) {
+            hitIndex = s;
+            break;
+          }
+        }
+      } else if (shape.type === 'curve' && shape.startPoint && shape.endPoint) {
+        const dx = shape.endPoint.x - shape.startPoint.x;
+        const dy = shape.endPoint.y - shape.startPoint.y;
+        const midX = (shape.startPoint.x + shape.endPoint.x) / 2;
+        const midY = (shape.startPoint.y + shape.endPoint.y) / 2;
+        const length = Math.hypot(dx, dy);
+        const offset = length * 0.25;
+        const cx = midX - dy * (offset / (length || 1));
+        const cy = midY + dx * (offset / (length || 1));
+        
+        const d1 = getDistanceToSegment({ x, y }, shape.startPoint, { x: cx, y: cy });
+        const d2 = getDistanceToSegment({ x, y }, { x: cx, y: cy }, shape.endPoint);
+        const dist = Math.min(d1, d2);
+        if (dist < (shape.size / 2) + tolerance) {
+          hitIndex = s;
+          break;
+        }
       }
       if (hitIndex !== -1) break;
     }
@@ -391,6 +427,37 @@ document.addEventListener('DOMContentLoaded', () => {
       targetCtx.moveTo((shape.startPoint.x + shape.endPoint.x) / 2, shape.startPoint.y);
       targetCtx.lineTo(shape.startPoint.x, shape.endPoint.y);
       targetCtx.lineTo(shape.endPoint.x, shape.endPoint.y);
+      targetCtx.closePath();
+      targetCtx.stroke();
+    } else if (shape.type === 'curve' && shape.startPoint && shape.endPoint) {
+      targetCtx.beginPath();
+      targetCtx.moveTo(shape.startPoint.x, shape.startPoint.y);
+      const dx = shape.endPoint.x - shape.startPoint.x;
+      const dy = shape.endPoint.y - shape.startPoint.y;
+      const midX = (shape.startPoint.x + shape.endPoint.x) / 2;
+      const midY = (shape.startPoint.y + shape.endPoint.y) / 2;
+      const length = Math.hypot(dx, dy);
+      const offset = length * 0.25;
+      const cx = midX - dy * (offset / (length || 1));
+      const cy = midY + dx * (offset / (length || 1));
+      targetCtx.quadraticCurveTo(cx, cy, shape.endPoint.x, shape.endPoint.y);
+      targetCtx.stroke();
+    } else if (shape.type === 'polygon' && shape.startPoint && shape.endPoint) {
+      const cx = shape.startPoint.x;
+      const cy = shape.startPoint.y;
+      const r = Math.hypot(shape.endPoint.x - cx, shape.endPoint.y - cy);
+      const sides = shape.sides || 5;
+      targetCtx.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
+        const x = cx + r * Math.cos(angle);
+        const y = cy + r * Math.sin(angle);
+        if (i === 0) {
+          targetCtx.moveTo(x, y);
+        } else {
+          targetCtx.lineTo(x, y);
+        }
+      }
       targetCtx.closePath();
       targetCtx.stroke();
     }
@@ -663,14 +730,17 @@ document.addEventListener('DOMContentLoaded', () => {
         points: [{ x: coords.x, y: coords.y }]
       };
       redrawCanvas();
-    } else if (['line', 'rectangle', 'circle', 'triangle'].includes(currentTool)) {
+    } else if (['line', 'rectangle', 'circle', 'triangle', 'curve', 'polygon'].includes(currentTool)) {
+      const sidesInput = document.getElementById('polygon-sides');
+      const sidesVal = sidesInput ? parseInt(sidesInput.value, 10) || 5 : 5;
       activeStroke = {
         id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
         type: currentTool,
         color: currentColor,
         size: currentSize,
         startPoint: { x: coords.x, y: coords.y },
-        endPoint: { x: coords.x, y: coords.y }
+        endPoint: { x: coords.x, y: coords.y },
+        sides: currentTool === 'polygon' ? sidesVal : undefined
       };
       redrawCanvas();
     } else if (currentTool === 'eraser-shape') {
@@ -710,7 +780,7 @@ document.addEventListener('DOMContentLoaded', () => {
       prevMidY = midY;
       lastX = coords.x;
       lastY = coords.y;
-    } else if (['line', 'rectangle', 'circle', 'triangle'].includes(currentTool) && activeStroke) {
+    } else if (['line', 'rectangle', 'circle', 'triangle', 'curve', 'polygon'].includes(currentTool) && activeStroke) {
       activeStroke.endPoint = { x: coords.x, y: coords.y };
       redrawCanvas();
     } else if (currentTool === 'eraser-shape') {
@@ -752,6 +822,13 @@ document.addEventListener('DOMContentLoaded', () => {
   // Event Listeners: Tools & Controls
   // ==========================================================================
 
+  function updateSidesVisibility() {
+    const wrapper = document.getElementById('polygon-sides-wrapper');
+    if (wrapper) {
+      wrapper.style.display = currentTool === 'polygon' ? 'flex' : 'none';
+    }
+  }
+
   toolPencil.addEventListener('click', () => {
     currentTool = 'pencil';
     toolPencil.classList.add('active');
@@ -764,6 +841,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     updateCanvasStyle();
     updateBrushSizePreview();
+    updateSidesVisibility();
   });
 
   toolEraserArea.addEventListener('click', () => {
@@ -778,6 +856,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     updateCanvasStyle();
     updateBrushSizePreview();
+    updateSidesVisibility();
   });
 
   toolEraserShape.addEventListener('click', () => {
@@ -792,6 +871,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     updateCanvasStyle();
     updateBrushSizePreview();
+    updateSidesVisibility();
   });
 
   shapeSelectBtns.forEach(btn => {
@@ -812,6 +892,7 @@ document.addEventListener('DOMContentLoaded', () => {
       
       updateCanvasStyle();
       updateBrushSizePreview();
+      updateSidesVisibility();
     });
   });
 
@@ -834,6 +915,7 @@ document.addEventListener('DOMContentLoaded', () => {
       
       updateCanvasStyle();
       updateBrushSizePreview();
+      updateSidesVisibility();
     });
   });
 
@@ -852,6 +934,7 @@ document.addEventListener('DOMContentLoaded', () => {
     
     updateCanvasStyle();
     updateBrushSizePreview();
+    updateSidesVisibility();
   });
 
   brushSizeSlider.addEventListener('input', (e) => {
@@ -968,6 +1051,30 @@ document.addEventListener('DOMContentLoaded', () => {
         maxX = shape.startPoint.x + r;
         minY = shape.startPoint.y - r;
         maxY = shape.startPoint.y + r;
+      } else if (shape.type === 'polygon' && shape.startPoint && shape.endPoint) {
+        const cx = shape.startPoint.x;
+        const cy = shape.startPoint.y;
+        const r = Math.hypot(shape.endPoint.x - cx, shape.endPoint.y - cy);
+        minX = cx - r;
+        maxX = cx + r;
+        minY = cy - r;
+        maxY = cy + r;
+      } else if (shape.type === 'curve' && shape.startPoint && shape.endPoint) {
+        const dx = shape.endPoint.x - shape.startPoint.x;
+        const dy = shape.endPoint.y - shape.startPoint.y;
+        const midX = (shape.startPoint.x + shape.endPoint.x) / 2;
+        const midY = (shape.startPoint.y + shape.endPoint.y) / 2;
+        const length = Math.hypot(dx, dy);
+        const offset = length * 0.25;
+        const cx = midX - dy * (offset / (length || 1));
+        const cy = midY + dx * (offset / (length || 1));
+        
+        const xs = [shape.startPoint.x, shape.endPoint.x, cx];
+        const ys = [shape.startPoint.y, shape.endPoint.y, cy];
+        minX = Math.min(...xs);
+        maxX = Math.max(...xs);
+        minY = Math.min(...ys);
+        maxY = Math.max(...ys);
       }
 
       return {

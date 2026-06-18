@@ -122,6 +122,22 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18L12 4z"></path></svg>
                 <span>Triangle</span>
               </button>
+              <button class="shape-select-btn" data-shape="curve">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19C8 5 16 5 21 19"></path></svg>
+                <span>Curve Line</span>
+              </button>
+              <button class="shape-select-btn" data-shape="polygon">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L22 8.5V15.5L12 22L2 15.5V8.5L12 2Z"></path></svg>
+                <span>Polygon</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Polygon Sides (Visible only when Polygon is active) -->
+          <div id="polygon-sides-wrapper" class="tool-section" style="display: none;">
+            <div class="polygon-sides-control-wrapper">
+              <label for="polygon-sides" style="font-size: 11px; font-weight: 700; color: #4f46e5;">Sides:</label>
+              <input type="number" id="polygon-sides" min="3" max="12" value="5" class="sides-input">
             </div>
           </div>
 
