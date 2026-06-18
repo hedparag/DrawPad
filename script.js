@@ -61,6 +61,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Coordinates
   let lastX = 0;
   let lastY = 0;
+  let prevMidX = 0;
+  let prevMidY = 0;
   
   // Tabs State
   const historyLimit = 25;
@@ -267,28 +269,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  /**
-   * Draws a stroke/line on the canvas
-   */
-  function draw(x, y) {
-    ctx.beginPath();
-    ctx.moveTo(lastX, lastY);
-    ctx.lineTo(x, y);
-    
-    if (currentTool === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = currentSize * 2;
-    } else {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = currentColor;
-      ctx.lineWidth = currentSize;
-    }
-    
-    ctx.stroke();
-    
-    lastX = x;
-    lastY = y;
-  }
+
 
   // ==========================================================================
   // Multi-Tab Management Logic
@@ -498,8 +479,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const coords = getCoordinates(e);
     lastX = coords.x;
     lastY = coords.y;
+    prevMidX = coords.x;
+    prevMidY = coords.y;
     
-    draw(coords.x, coords.y);
+    // Draw a single dot immediately on click/press
+    ctx.beginPath();
+    ctx.moveTo(coords.x, coords.y);
+    ctx.lineTo(coords.x, coords.y);
+    
+    if (currentTool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = currentSize * 2;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = currentSize;
+    }
+    
+    ctx.stroke();
   }
 
   function performDrawing(e) {
@@ -507,7 +504,31 @@ document.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
     
     const coords = getCoordinates(e);
-    draw(coords.x, coords.y);
+    
+    // Smooth curves using midpoint quadratic interpolation
+    const midX = (lastX + coords.x) / 2;
+    const midY = (lastY + coords.y) / 2;
+    
+    ctx.beginPath();
+    ctx.moveTo(prevMidX, prevMidY);
+    ctx.quadraticCurveTo(lastX, lastY, midX, midY);
+    
+    if (currentTool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = currentSize * 2;
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = currentSize;
+    }
+    
+    ctx.stroke();
+    
+    // Advance tracking points
+    prevMidX = midX;
+    prevMidY = midY;
+    lastX = coords.x;
+    lastY = coords.y;
   }
 
   function stopDrawing() {
