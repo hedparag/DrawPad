@@ -937,10 +937,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  btnDownload.addEventListener('click', () => {
-    const activeTab = tabs.find(t => t.id === activeTabId);
-    if (!activeTab) return;
-
+  /**
+   * Generates an offscreen canvas rendering all shapes for a given tab,
+   * sized to fit drawings or a minimum of 1920x1080px, with contents centered.
+   */
+  function generateBoardCanvas(tab) {
     // Helper to get bounds of a single shape
     function getShapeBounds(shape) {
       let minX = Infinity, minY = Infinity;
@@ -981,7 +982,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let minX = Infinity, minY = Infinity;
     let maxX = -Infinity, maxY = -Infinity;
 
-    activeTab.shapes.forEach(shape => {
+    tab.shapes.forEach(shape => {
       const bounds = getShapeBounds(shape);
       if (bounds.minX < minX) minX = bounds.minX;
       if (bounds.maxX > maxX) maxX = bounds.maxX;
@@ -992,14 +993,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const padding = 40; // Add padding around the exported drawing area
     
     // Default to viewport bounds if no shapes drawn
-    if (activeTab.shapes.length === 0 || minX === Infinity) {
+    if (tab.shapes.length === 0 || minX === Infinity) {
       const container = canvas.parentElement;
       const width = container.clientWidth;
       const height = container.clientHeight;
-      minX = -panX;
-      minY = -panY;
-      maxX = -panX + width;
-      maxY = -panY + height;
+      minX = -(tab.panX || 0);
+      minY = -(tab.panY || 0);
+      maxX = -(tab.panX || 0) + width;
+      maxY = -(tab.panY || 0) + height;
     } else {
       minX -= padding;
       minY -= padding;
@@ -1022,7 +1023,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const translateY = offsetY - minY;
 
     const exportCanvas = document.createElement('canvas');
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = 1.5; // High resolution rendering
     exportCanvas.width = exportWidth * dpr;
     exportCanvas.height = exportHeight * dpr;
     const exportCtx = exportCanvas.getContext('2d');
@@ -1031,9 +1032,10 @@ document.addEventListener('DOMContentLoaded', () => {
     exportCtx.lineJoin = 'round';
 
     let bgFill = '#ffffff';
-    if (currentBg === 'gray') bgFill = '#f1f5f9';
-    else if (currentBg === 'green') bgFill = '#0d3822';
-    else if (currentBg === 'dark') bgFill = '#121824';
+    const bg = tab.currentBg || 'green';
+    if (bg === 'gray') bgFill = '#f1f5f9';
+    else if (bg === 'green') bgFill = '#0d3822';
+    else if (bg === 'dark') bgFill = '#121824';
     
     exportCtx.fillStyle = bgFill;
     exportCtx.fillRect(0, 0, exportWidth, exportHeight);
@@ -1041,12 +1043,24 @@ document.addEventListener('DOMContentLoaded', () => {
     // Render all shapes centered in the export area
     exportCtx.save();
     exportCtx.translate(translateX, translateY);
-    activeTab.shapes.forEach(shape => {
+    tab.shapes.forEach(shape => {
       drawShape(shape, exportCtx);
     });
     exportCtx.restore();
 
-    // Get active tab name for dynamic output filename
+    return {
+      canvas: exportCanvas,
+      width: exportWidth,
+      height: exportHeight
+    };
+  }
+
+  // PNG Download Event Trigger
+  btnDownload.addEventListener('click', () => {
+    const activeTab = tabs.find(t => t.id === activeTabId);
+    if (!activeTab) return;
+
+    const { canvas: exportCanvas } = generateBoardCanvas(activeTab);
     const filename = activeTab ? `${activeTab.name.toLowerCase().replace(/\s+/g, '-')}.png` : 'drawing-pad.png';
 
     const link = document.createElement('a');
@@ -1054,6 +1068,92 @@ document.addEventListener('DOMContentLoaded', () => {
     link.href = exportCanvas.toDataURL('image/png');
     link.click();
   });
+
+  // PDF Download Event Trigger and Dialog UI Binding
+  const btnDownloadPdf = document.getElementById('btn-download-pdf');
+  const pdfModal = document.getElementById('pdf-modal');
+  const btnPdfCurrent = document.getElementById('btn-pdf-current');
+  const btnPdfAll = document.getElementById('btn-pdf-all');
+  const btnPdfCancel = document.getElementById('btn-pdf-cancel');
+
+  if (btnDownloadPdf) {
+    btnDownloadPdf.addEventListener('click', () => {
+      if (pdfModal) pdfModal.style.display = 'flex';
+    });
+  }
+
+  if (btnPdfCancel) {
+    btnPdfCancel.addEventListener('click', () => {
+      if (pdfModal) pdfModal.style.display = 'none';
+    });
+  }
+
+  // Close modal when clicking outside card
+  if (pdfModal) {
+    pdfModal.addEventListener('click', (e) => {
+      if (e.target === pdfModal) {
+        pdfModal.style.display = 'none';
+      }
+    });
+  }
+
+  function exportPDF(allBoards) {
+    if (pdfModal) pdfModal.style.display = 'none';
+    
+    const { jsPDF } = window.jspdf;
+    let boardsToExport = [];
+
+    if (allBoards) {
+      // Save current active tab settings to state first to ensure latest edits are compiled
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab) {
+        activeTab.undoStack = [...undoStack];
+        activeTab.currentBg = currentBg;
+        activeTab.panX = panX;
+        activeTab.panY = panY;
+      }
+      boardsToExport = [...tabs];
+    } else {
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab) boardsToExport = [activeTab];
+    }
+
+    if (boardsToExport.length === 0) return;
+
+    let doc = null;
+
+    boardsToExport.forEach((tab, index) => {
+      const { canvas: exportCanvas, width, height } = generateBoardCanvas(tab);
+      const imgData = exportCanvas.toDataURL('image/png');
+      const orientation = width >= height ? 'landscape' : 'portrait';
+
+      if (index === 0) {
+        doc = new jsPDF({
+          orientation: orientation,
+          unit: 'px',
+          format: [width, height]
+        });
+      } else {
+        doc.addPage([width, height], orientation);
+      }
+
+      // Add high resolution image
+      doc.addImage(imgData, 'PNG', 0, 0, width, height);
+    });
+
+    if (doc) {
+      const filename = allBoards ? 'all-whiteboards.pdf' : `${boardsToExport[0].name.toLowerCase().replace(/\s+/g, '-')}.pdf`;
+      doc.save(filename);
+    }
+  }
+
+  if (btnPdfCurrent) {
+    btnPdfCurrent.addEventListener('click', () => exportPDF(false));
+  }
+
+  if (btnPdfAll) {
+    btnPdfAll.addEventListener('click', () => exportPDF(true));
+  }
 
   // Top Menu Actions Bindings
   if (menuNewBoard) menuNewBoard.addEventListener('click', addTab);
