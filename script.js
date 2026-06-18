@@ -28,6 +28,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Tools
   const toolPencil = document.getElementById('tool-pencil');
   const toolEraser = document.getElementById('tool-eraser');
+  const shapesDropdownTrigger = document.getElementById('shapes-dropdown-trigger');
+  const shapeSelectBtns = document.querySelectorAll('.shape-select-btn');
   
   // Colors
   const colorSwatches = document.querySelectorAll('.color-swatch');
@@ -235,6 +237,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Look from newest to oldest shape to prioritize top drawings
     for (let s = activeTab.shapes.length - 1; s >= 0; s--) {
       const shape = activeTab.shapes[s];
+      
       if (shape.type === 'pencil' && shape.points.length > 0) {
         if (shape.points.length === 1) {
           const dist = Math.hypot(x - shape.points[0].x, y - shape.points[0].y);
@@ -251,6 +254,49 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
         }
+      } else if (shape.type === 'line' && shape.startPoint && shape.endPoint) {
+        const dist = getDistanceToSegment({ x, y }, shape.startPoint, shape.endPoint);
+        if (dist < (shape.size / 2) + tolerance) {
+          hitIndex = s;
+          break;
+        }
+      } else if (shape.type === 'rectangle' && shape.startPoint && shape.endPoint) {
+        const x1 = shape.startPoint.x;
+        const y1 = shape.startPoint.y;
+        const x2 = shape.endPoint.x;
+        const y2 = shape.endPoint.y;
+        const d1 = getDistanceToSegment({ x, y }, { x: x1, y: y1 }, { x: x2, y: y1 });
+        const d2 = getDistanceToSegment({ x, y }, { x: x2, y: y1 }, { x: x2, y: y2 });
+        const d3 = getDistanceToSegment({ x, y }, { x: x2, y: y2 }, { x: x1, y: y2 });
+        const d4 = getDistanceToSegment({ x, y }, { x: x1, y: y2 }, { x: x1, y: y1 });
+        const dist = Math.min(d1, d2, d3, d4);
+        if (dist < (shape.size / 2) + tolerance) {
+          hitIndex = s;
+          break;
+        }
+      } else if (shape.type === 'circle' && shape.startPoint && shape.endPoint) {
+        const r = Math.hypot(shape.endPoint.x - shape.startPoint.x, shape.endPoint.y - shape.startPoint.y);
+        const dist = Math.abs(Math.hypot(x - shape.startPoint.x, y - shape.startPoint.y) - r);
+        if (dist < (shape.size / 2) + tolerance) {
+          hitIndex = s;
+          break;
+        }
+      } else if (shape.type === 'triangle' && shape.startPoint && shape.endPoint) {
+        const x1 = shape.startPoint.x;
+        const y1 = shape.startPoint.y;
+        const x2 = shape.endPoint.x;
+        const y2 = shape.endPoint.y;
+        const p1 = { x: (x1 + x2) / 2, y: y1 };
+        const p2 = { x: x1, y: y2 };
+        const p3 = { x: x2, y: y2 };
+        const d1 = getDistanceToSegment({ x, y }, p1, p2);
+        const d2 = getDistanceToSegment({ x, y }, p2, p3);
+        const d3 = getDistanceToSegment({ x, y }, p3, p1);
+        const dist = Math.min(d1, d2, d3);
+        if (dist < (shape.size / 2) + tolerance) {
+          hitIndex = s;
+          break;
+        }
       }
       if (hitIndex !== -1) break;
     }
@@ -263,20 +309,21 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   /**
-   * Draws a single shape object on the canvas using quadratic curve smoothing
+   * Draws a single shape object on the canvas (pencil stroke or geometry shape)
    */
   function drawShape(shape) {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = shape.color;
+    ctx.lineWidth = shape.size;
+    
     if (shape.type === 'pencil' && shape.points.length > 0) {
       ctx.beginPath();
-      
       if (shape.points.length === 1) {
         ctx.arc(shape.points[0].x, shape.points[0].y, shape.size / 2, 0, Math.PI * 2);
-        ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = shape.color;
         ctx.fill();
       } else {
         ctx.moveTo(shape.points[0].x, shape.points[0].y);
-        
         let i = 1;
         for (i = 1; i < shape.points.length - 1; i++) {
           const xc = (shape.points[i].x + shape.points[i + 1].x) / 2;
@@ -284,12 +331,31 @@ document.addEventListener('DOMContentLoaded', () => {
           ctx.quadraticCurveTo(shape.points[i].x, shape.points[i].y, xc, yc);
         }
         ctx.lineTo(shape.points[i].x, shape.points[i].y);
-        
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.strokeStyle = shape.color;
-        ctx.lineWidth = shape.size;
         ctx.stroke();
       }
+    } else if (shape.type === 'line' && shape.startPoint && shape.endPoint) {
+      ctx.beginPath();
+      ctx.moveTo(shape.startPoint.x, shape.startPoint.y);
+      ctx.lineTo(shape.endPoint.x, shape.endPoint.y);
+      ctx.stroke();
+    } else if (shape.type === 'rectangle' && shape.startPoint && shape.endPoint) {
+      ctx.beginPath();
+      const w = shape.endPoint.x - shape.startPoint.x;
+      const h = shape.endPoint.y - shape.startPoint.y;
+      ctx.rect(shape.startPoint.x, shape.startPoint.y, w, h);
+      ctx.stroke();
+    } else if (shape.type === 'circle' && shape.startPoint && shape.endPoint) {
+      ctx.beginPath();
+      const r = Math.hypot(shape.endPoint.x - shape.startPoint.x, shape.endPoint.y - shape.startPoint.y);
+      ctx.arc(shape.startPoint.x, shape.startPoint.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (shape.type === 'triangle' && shape.startPoint && shape.endPoint) {
+      ctx.beginPath();
+      ctx.moveTo((shape.startPoint.x + shape.endPoint.x) / 2, shape.startPoint.y);
+      ctx.lineTo(shape.startPoint.x, shape.endPoint.y);
+      ctx.lineTo(shape.endPoint.x, shape.endPoint.y);
+      ctx.closePath();
+      ctx.stroke();
     }
   }
 
@@ -529,6 +595,16 @@ document.addEventListener('DOMContentLoaded', () => {
         points: [{ x: coords.x, y: coords.y }]
       };
       redrawCanvas();
+    } else if (['line', 'rectangle', 'circle', 'triangle'].includes(currentTool)) {
+      activeStroke = {
+        id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
+        type: currentTool,
+        color: currentColor,
+        size: currentSize,
+        startPoint: { x: coords.x, y: coords.y },
+        endPoint: { x: coords.x, y: coords.y }
+      };
+      redrawCanvas();
     } else if (currentTool === 'eraser') {
       eraseAtPoint(coords.x, coords.y);
     }
@@ -551,6 +627,9 @@ document.addEventListener('DOMContentLoaded', () => {
       prevMidY = midY;
       lastX = coords.x;
       lastY = coords.y;
+    } else if (['line', 'rectangle', 'circle', 'triangle'].includes(currentTool) && activeStroke) {
+      activeStroke.endPoint = { x: coords.x, y: coords.y };
+      redrawCanvas();
     } else if (currentTool === 'eraser') {
       eraseAtPoint(coords.x, coords.y);
     }
@@ -559,7 +638,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function stopDrawing() {
     if (isDrawing) {
       isDrawing = false;
-      if (currentTool === 'pencil' && activeStroke) {
+      if (activeStroke) {
         const activeTab = tabs.find(t => t.id === activeTabId);
         if (activeTab) {
           activeTab.shapes.push(activeStroke);
@@ -589,6 +668,11 @@ document.addEventListener('DOMContentLoaded', () => {
     currentTool = 'pencil';
     toolPencil.classList.add('active');
     toolEraser.classList.remove('active');
+    shapeSelectBtns.forEach(b => b.classList.remove('active'));
+    if (shapesDropdownTrigger) {
+      shapesDropdownTrigger.querySelector('.shape-icon-preview').textContent = '📐';
+      shapesDropdownTrigger.querySelector('span:not(.shape-icon-preview)').textContent = 'Shapes';
+    }
     updateCanvasStyle();
     updateBrushSizePreview();
   });
@@ -597,15 +681,42 @@ document.addEventListener('DOMContentLoaded', () => {
     currentTool = 'eraser';
     toolEraser.classList.add('active');
     toolPencil.classList.remove('active');
+    shapeSelectBtns.forEach(b => b.classList.remove('active'));
+    if (shapesDropdownTrigger) {
+      shapesDropdownTrigger.querySelector('.shape-icon-preview').textContent = '📐';
+      shapesDropdownTrigger.querySelector('span:not(.shape-icon-preview)').textContent = 'Shapes';
+    }
     updateCanvasStyle();
     updateBrushSizePreview();
   });
 
+  shapeSelectBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentTool = btn.dataset.shape;
+      
+      toolPencil.classList.remove('active');
+      toolEraser.classList.remove('active');
+      shapeSelectBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      
+      if (shapesDropdownTrigger) {
+        const svgHtml = btn.querySelector('svg').outerHTML;
+        shapesDropdownTrigger.querySelector('.shape-icon-preview').innerHTML = svgHtml;
+        shapesDropdownTrigger.querySelector('span:not(.shape-icon-preview)').textContent = btn.querySelector('span').textContent;
+      }
+      
+      updateCanvasStyle();
+      updateBrushSizePreview();
+    });
+  });
+
   colorSwatches.forEach(swatch => {
     swatch.addEventListener('click', () => {
-      currentTool = 'pencil';
-      toolPencil.classList.add('active');
-      toolEraser.classList.remove('active');
+      if (currentTool === 'eraser') {
+        currentTool = 'pencil';
+        toolPencil.classList.add('active');
+        toolEraser.classList.remove('active');
+      }
       
       colorSwatches.forEach(s => s.classList.remove('active'));
       swatch.classList.add('active');
@@ -621,9 +732,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   colorPicker.addEventListener('input', (e) => {
-    currentTool = 'pencil';
-    toolPencil.classList.add('active');
-    toolEraser.classList.remove('active');
+    if (currentTool === 'eraser') {
+      currentTool = 'pencil';
+      toolPencil.classList.add('active');
+      toolEraser.classList.remove('active');
+    }
     colorSwatches.forEach(s => s.classList.remove('active'));
     
     currentColor = e.target.value;
