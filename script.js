@@ -571,12 +571,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const newId = Date.now().toString();
     const tabName = `Board ${tabs.length + 1}`;
-    const newTab = createTabObject(newId, tabName, 'white');
+    const newTab = createTabObject(newId, tabName, 'green');
     
     tabs.push(newTab);
     activeTabId = newId;
     
-    currentBg = 'white';
+    currentBg = 'green';
     panX = 0;
     panY = 0;
     updateCanvasStyle();
