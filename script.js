@@ -1007,8 +1007,19 @@ document.addEventListener('DOMContentLoaded', () => {
       maxY += padding;
     }
 
-    const exportWidth = maxX - minX;
-    const exportHeight = maxY - minY;
+    const drawWidth = maxX - minX;
+    const drawHeight = maxY - minY;
+
+    // Enforce minimum size of 1920x1080px
+    const exportWidth = Math.max(1920, drawWidth);
+    const exportHeight = Math.max(1080, drawHeight);
+
+    // Compute centering offset if drawing is smaller than export size
+    const offsetX = (exportWidth - drawWidth) / 2;
+    const offsetY = (exportHeight - drawHeight) / 2;
+
+    const translateX = offsetX - minX;
+    const translateY = offsetY - minY;
 
     const exportCanvas = document.createElement('canvas');
     const dpr = window.devicePixelRatio || 1;
@@ -1027,9 +1038,9 @@ document.addEventListener('DOMContentLoaded', () => {
     exportCtx.fillStyle = bgFill;
     exportCtx.fillRect(0, 0, exportWidth, exportHeight);
 
-    // Render all shapes shifted to the relative coordinate space
+    // Render all shapes centered in the export area
     exportCtx.save();
-    exportCtx.translate(-minX, -minY);
+    exportCtx.translate(translateX, translateY);
     activeTab.shapes.forEach(shape => {
       drawShape(shape, exportCtx);
     });
