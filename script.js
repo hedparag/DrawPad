@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const menuFullscreen = document.getElementById('menu-fullscreen');
   
   // Tools
+  const toolSelect = document.getElementById('tool-select');
   const toolPencil = document.getElementById('tool-pencil');
   const toolEraserArea = document.getElementById('tool-eraser-area');
   const toolEraserShape = document.getElementById('tool-eraser-shape');
@@ -58,7 +59,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // App Drawing State
   let isDrawing = false;
-  let currentTool = 'pencil'; // 'pencil' | 'eraser-area' | 'eraser-shape'
+  let currentTool = 'pencil'; // 'pencil' | 'eraser-area' | 'eraser-shape' | 'select'
   let currentColor = '#ffffff';
   let currentSize = 5;
   let currentBg = 'green'; // 'green' | 'white' | 'gray' | 'dark'
@@ -84,6 +85,12 @@ document.addEventListener('DOMContentLoaded', () => {
   let tabs = [];
   let activeTabId = null;
   let undoStack = []; // Current active tab's undo stack
+  
+  // Selected shape state for editing (translation / resizing)
+  let selectedShape = null;
+  let activeHandle = null; // 'move' | 'rot' | 'tl' | 'tr' | 'br' | 'bl' | 'tm' | 'bm' | 'lm' | 'rm' | null
+  let dragStartMouse = { x: 0, y: 0 };
+  let dragStartShapeData = {};
   
   /**
    * Creates a new tab object storing vector shapes
@@ -167,6 +174,8 @@ document.addEventListener('DOMContentLoaded', () => {
     canvas.className = `bg-${currentBg}`;
     if (isPanning) {
       canvas.style.cursor = 'grabbing';
+    } else if (currentTool === 'select') {
+      canvas.style.cursor = 'move';
     } else {
       canvas.style.cursor = (currentTool === 'eraser-area' || currentTool === 'eraser-shape') ? 'cell' : 'crosshair';
     }
@@ -251,6 +260,209 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   /**
+   * Computes the bounding box of a single shape
+   */
+  function getShapeBounds(shape) {
+    let minX = Infinity, minY = Infinity;
+    let maxX = -Infinity, maxY = -Infinity;
+    const halfSize = shape.size / 2;
+
+    if ((shape.type === 'pencil' || shape.type === 'eraser-area') && shape.points && shape.points.length > 0) {
+      shape.points.forEach(p => {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      });
+    } else if (['line', 'rectangle', 'triangle'].includes(shape.type) && shape.startPoint && shape.endPoint) {
+      const xs = [shape.startPoint.x, shape.endPoint.x];
+      const ys = [shape.startPoint.y, shape.endPoint.y];
+      minX = Math.min(...xs);
+      maxX = Math.max(...xs);
+      minY = Math.min(...ys);
+      maxY = Math.max(...ys);
+    } else if (shape.type === 'circle' && shape.startPoint && shape.endPoint) {
+      const r = Math.hypot(shape.endPoint.x - shape.startPoint.x, shape.endPoint.y - shape.startPoint.y);
+      minX = shape.startPoint.x - r;
+      maxX = shape.startPoint.x + r;
+      minY = shape.startPoint.y - r;
+      maxY = shape.startPoint.y + r;
+    } else if (shape.type === 'polygon' && shape.startPoint && shape.endPoint) {
+      const cx = shape.startPoint.x;
+      const cy = shape.startPoint.y;
+      const r = Math.hypot(shape.endPoint.x - cx, shape.endPoint.y - cy);
+      minX = cx - r;
+      maxX = cx + r;
+      minY = cy - r;
+      maxY = cy + r;
+    } else if (shape.type === 'curve' && shape.startPoint && shape.endPoint) {
+      const dx = shape.endPoint.x - shape.startPoint.x;
+      const dy = shape.endPoint.y - shape.startPoint.y;
+      const midX = (shape.startPoint.x + shape.endPoint.x) / 2;
+      const midY = (shape.startPoint.y + shape.endPoint.y) / 2;
+      const length = Math.hypot(dx, dy);
+      const offset = length * 0.25;
+      const cx = midX - dy * (offset / (length || 1));
+      const cy = midY + dx * (offset / (length || 1));
+      
+      const xs = [shape.startPoint.x, shape.endPoint.x, cx];
+      const ys = [shape.startPoint.y, shape.endPoint.y, cy];
+      minX = Math.min(...xs);
+      maxX = Math.max(...xs);
+      minY = Math.min(...ys);
+      maxY = Math.max(...ys);
+    }
+
+    return {
+      minX: minX - halfSize,
+      maxX: maxX + halfSize,
+      minY: minY - halfSize,
+      maxY: maxY + halfSize
+    };
+  }
+
+  /**
+   * Transforms screen coordinates into the shape's local unrotated coordinate space
+   */
+  function getLocalCoordinates(x, y, shape) {
+    if (shape.cx === undefined) {
+      const bounds = getShapeBounds(shape);
+      shape.cx = (bounds.minX + bounds.maxX) / 2;
+      shape.cy = (bounds.minY + bounds.maxY) / 2;
+      shape.tx = 0;
+      shape.ty = 0;
+      shape.scaleX = 1;
+      shape.scaleY = 1;
+      shape.rotation = 0;
+    }
+    
+    // Undo translation
+    let lx = x - shape.tx;
+    let ly = y - shape.ty;
+    
+    // Undo rotation
+    if (shape.rotation !== 0) {
+      const cos = Math.cos(-shape.rotation);
+      const sin = Math.sin(-shape.rotation);
+      const dx = lx - shape.cx;
+      const dy = ly - shape.cy;
+      lx = shape.cx + dx * cos - dy * sin;
+      ly = shape.cy + dx * sin + dy * cos;
+    }
+    
+    // Undo scale
+    if (shape.scaleX !== 0 && shape.scaleY !== 0) {
+      lx = shape.cx + (lx - shape.cx) / shape.scaleX;
+      ly = shape.cy + (ly - shape.cy) / shape.scaleY;
+    }
+    
+    return { x: lx, y: ly };
+  }
+
+  /**
+   * Transforms local shape coordinates back to screen space (applying scale, rotation, translation)
+   */
+  function localToScreen(lx, ly, shape) {
+    if (shape.cx === undefined) {
+      const bounds = getShapeBounds(shape);
+      shape.cx = (bounds.minX + bounds.maxX) / 2;
+      shape.cy = (bounds.minY + bounds.maxY) / 2;
+      shape.tx = 0;
+      shape.ty = 0;
+      shape.scaleX = 1;
+      shape.scaleY = 1;
+      shape.rotation = 0;
+    }
+    
+    // Apply scale
+    let sx = shape.cx + (lx - shape.cx) * shape.scaleX;
+    let sy = shape.cy + (ly - shape.cy) * shape.scaleY;
+    
+    // Apply rotation
+    if (shape.rotation !== 0) {
+      const cos = Math.cos(shape.rotation);
+      const sin = Math.sin(shape.rotation);
+      const dx = sx - shape.cx;
+      const dy = sy - shape.cy;
+      sx = shape.cx + dx * cos - dy * sin;
+      sy = shape.cy + dx * sin + dy * cos;
+    }
+    
+    // Apply translation
+    sx += shape.tx;
+    sy += shape.ty;
+    
+    return { x: sx, y: sy };
+  }
+
+  /**
+   * Renders bounding-box dashed borders and interactive grab handles around the selected shape
+   */
+  function drawSelectionBox(shape) {
+    ctx.save();
+    ctx.translate(panX, panY);
+    
+    ctx.strokeStyle = '#6366f1';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    
+    const bounds = getShapeBounds(shape);
+    
+    // Draw rotated outline box
+    const localHandles = {
+      tl: { x: bounds.minX, y: bounds.minY },
+      tr: { x: bounds.maxX, y: bounds.minY },
+      br: { x: bounds.maxX, y: bounds.maxY },
+      bl: { x: bounds.minX, y: bounds.maxY },
+      tm: { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY },
+      bm: { x: (bounds.minX + bounds.maxX) / 2, y: bounds.maxY },
+      lm: { x: bounds.minX, y: (bounds.minY + bounds.maxY) / 2 },
+      rm: { x: bounds.maxX, y: (bounds.minY + bounds.maxY) / 2 },
+      rot: { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY - 24 }
+    };
+    
+    const screenHandles = {};
+    for (const key in localHandles) {
+      screenHandles[key] = localToScreen(localHandles[key].x, localHandles[key].y, shape);
+    }
+    
+    ctx.beginPath();
+    ctx.moveTo(screenHandles.tl.x, screenHandles.tl.y);
+    ctx.lineTo(screenHandles.tr.x, screenHandles.tr.y);
+    ctx.lineTo(screenHandles.br.x, screenHandles.br.y);
+    ctx.lineTo(screenHandles.bl.x, screenHandles.bl.y);
+    ctx.closePath();
+    ctx.stroke();
+    
+    // Connect rot to top middle
+    ctx.beginPath();
+    ctx.moveTo(screenHandles.tm.x, screenHandles.tm.y);
+    ctx.lineTo(screenHandles.rot.x, screenHandles.rot.y);
+    ctx.stroke();
+    
+    // Draw handles
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#6366f1';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    
+    const handleSize = 6;
+    for (const key in screenHandles) {
+      if (key === 'rot') {
+        ctx.fillStyle = '#10b981'; // Green for rotation handle
+      } else {
+        ctx.fillStyle = '#6366f1'; // Violet for stretch/scale handles
+      }
+      ctx.beginPath();
+      ctx.arc(screenHandles[key].x, screenHandles[key].y, handleSize, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    
+    ctx.restore();
+  }
+
+  /**
    * Erases a whole shape if the coordinates overlap any segments of it
    */
   function eraseAtPoint(x, y) {
@@ -265,16 +477,21 @@ document.addEventListener('DOMContentLoaded', () => {
     for (let s = activeTab.shapes.length - 1; s >= 0; s--) {
       const shape = activeTab.shapes[s];
       
+      // Transform pointer to the shape's local unrotated space
+      const localCoords = getLocalCoordinates(x, y, shape);
+      const lx = localCoords.x;
+      const ly = localCoords.y;
+      
       if (shape.type === 'pencil' && shape.points.length > 0) {
         if (shape.points.length === 1) {
-          const dist = Math.hypot(x - shape.points[0].x, y - shape.points[0].y);
+          const dist = Math.hypot(lx - shape.points[0].x, ly - shape.points[0].y);
           if (dist < (shape.size / 2) + tolerance) {
             hitIndex = s;
             break;
           }
         } else {
           for (let p = 0; p < shape.points.length - 1; p++) {
-            const dist = getDistanceToSegment({ x, y }, shape.points[p], shape.points[p + 1]);
+            const dist = getDistanceToSegment({ x: lx, y: ly }, shape.points[p], shape.points[p + 1]);
             if (dist < (shape.size / 2) + tolerance) {
               hitIndex = s;
               break;
@@ -282,7 +499,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
       } else if (shape.type === 'line' && shape.startPoint && shape.endPoint) {
-        const dist = getDistanceToSegment({ x, y }, shape.startPoint, shape.endPoint);
+        const dist = getDistanceToSegment({ x: lx, y: ly }, shape.startPoint, shape.endPoint);
         if (dist < (shape.size / 2) + tolerance) {
           hitIndex = s;
           break;
@@ -292,10 +509,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const y1 = shape.startPoint.y;
         const x2 = shape.endPoint.x;
         const y2 = shape.endPoint.y;
-        const d1 = getDistanceToSegment({ x, y }, { x: x1, y: y1 }, { x: x2, y: y1 });
-        const d2 = getDistanceToSegment({ x, y }, { x: x2, y: y1 }, { x: x2, y: y2 });
-        const d3 = getDistanceToSegment({ x, y }, { x: x2, y: y2 }, { x: x1, y: y2 });
-        const d4 = getDistanceToSegment({ x, y }, { x: x1, y: y2 }, { x: x1, y: y1 });
+        const d1 = getDistanceToSegment({ x: lx, y: ly }, { x: x1, y: y1 }, { x: x2, y: y1 });
+        const d2 = getDistanceToSegment({ x: lx, y: ly }, { x: x2, y: y1 }, { x: x2, y: y2 });
+        const d3 = getDistanceToSegment({ x: lx, y: ly }, { x: x2, y: y2 }, { x: x1, y: y2 });
+        const d4 = getDistanceToSegment({ x: lx, y: ly }, { x: x1, y: y2 }, { x: x1, y: y1 });
         const dist = Math.min(d1, d2, d3, d4);
         if (dist < (shape.size / 2) + tolerance) {
           hitIndex = s;
@@ -303,7 +520,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } else if (shape.type === 'circle' && shape.startPoint && shape.endPoint) {
         const r = Math.hypot(shape.endPoint.x - shape.startPoint.x, shape.endPoint.y - shape.startPoint.y);
-        const dist = Math.abs(Math.hypot(x - shape.startPoint.x, y - shape.startPoint.y) - r);
+        const dist = Math.abs(Math.hypot(lx - shape.startPoint.x, ly - shape.startPoint.y) - r);
         if (dist < (shape.size / 2) + tolerance) {
           hitIndex = s;
           break;
@@ -316,28 +533,28 @@ document.addEventListener('DOMContentLoaded', () => {
         const p1 = { x: (x1 + x2) / 2, y: y1 };
         const p2 = { x: x1, y: y2 };
         const p3 = { x: x2, y: y2 };
-        const d1 = getDistanceToSegment({ x, y }, p1, p2);
-        const d2 = getDistanceToSegment({ x, y }, p2, p3);
-        const d3 = getDistanceToSegment({ x, y }, p3, p1);
+        const d1 = getDistanceToSegment({ x: lx, y: ly }, p1, p2);
+        const d2 = getDistanceToSegment({ x: lx, y: ly }, p2, p3);
+        const d3 = getDistanceToSegment({ x: lx, y: ly }, p3, p1);
         const dist = Math.min(d1, d2, d3);
         if (dist < (shape.size / 2) + tolerance) {
           hitIndex = s;
           break;
         }
       } else if (shape.type === 'polygon' && shape.startPoint && shape.endPoint) {
-        const cx = shape.startPoint.x;
-        const cy = shape.startPoint.y;
-        const r = Math.hypot(shape.endPoint.x - cx, shape.endPoint.y - cy);
+        const cx_p = shape.startPoint.x;
+        const cy_p = shape.startPoint.y;
+        const r = Math.hypot(shape.endPoint.x - cx_p, shape.endPoint.y - cy_p);
         const sides = shape.sides || 5;
         const pts = [];
         for (let i = 0; i < sides; i++) {
           const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
-          pts.push({ x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) });
+          pts.push({ x: cx_p + r * Math.cos(angle), y: cy_p + r * Math.sin(angle) });
         }
         for (let i = 0; i < sides; i++) {
           const p1 = pts[i];
           const p2 = pts[(i + 1) % sides];
-          const dist = getDistanceToSegment({ x, y }, p1, p2);
+          const dist = getDistanceToSegment({ x: lx, y: ly }, p1, p2);
           if (dist < (shape.size / 2) + tolerance) {
             hitIndex = s;
             break;
@@ -350,11 +567,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const midY = (shape.startPoint.y + shape.endPoint.y) / 2;
         const length = Math.hypot(dx, dy);
         const offset = length * 0.25;
-        const cx = midX - dy * (offset / (length || 1));
-        const cy = midY + dx * (offset / (length || 1));
+        const cx_c = midX - dy * (offset / (length || 1));
+        const cy_c = midY + dx * (offset / (length || 1));
         
-        const d1 = getDistanceToSegment({ x, y }, shape.startPoint, { x: cx, y: cy });
-        const d2 = getDistanceToSegment({ x, y }, { x: cx, y: cy }, shape.endPoint);
+        const d1 = getDistanceToSegment({ x: lx, y: ly }, shape.startPoint, { x: cx_c, y: cy_c });
+        const d2 = getDistanceToSegment({ x: lx, y: ly }, { x: cx_c, y: cy_c }, shape.endPoint);
         const dist = Math.min(d1, d2);
         if (dist < (shape.size / 2) + tolerance) {
           hitIndex = s;
@@ -376,6 +593,25 @@ document.addEventListener('DOMContentLoaded', () => {
    */
   function drawShape(shape, targetCtx = ctx) {
     targetCtx.save();
+    
+    // Apply matrix transformation around the shape's center
+    const cx = shape.cx !== undefined ? shape.cx : 0;
+    const cy = shape.cy !== undefined ? shape.cy : 0;
+    const tx = shape.tx !== undefined ? shape.tx : 0;
+    const ty = shape.ty !== undefined ? shape.ty : 0;
+    const scaleX = shape.scaleX !== undefined ? shape.scaleX : 1;
+    const scaleY = shape.scaleY !== undefined ? shape.scaleY : 1;
+    const rotation = shape.rotation !== undefined ? shape.rotation : 0;
+
+    targetCtx.translate(cx + tx, cy + ty);
+    if (rotation !== 0) {
+      targetCtx.rotate(rotation);
+    }
+    if (scaleX !== 1 || scaleY !== 1) {
+      targetCtx.scale(scaleX, scaleY);
+    }
+    targetCtx.translate(-cx, -cy);
+
     if (shape.type === 'eraser-area') {
       targetCtx.globalCompositeOperation = 'destination-out';
       targetCtx.strokeStyle = 'rgba(0,0,0,1)';
@@ -485,6 +721,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     ctx.restore();
+
+    if (selectedShape) {
+      drawSelectionBox(selectedShape);
+    }
   }
 
   /**
@@ -714,8 +954,113 @@ document.addEventListener('DOMContentLoaded', () => {
     // Only allow drawing with left mouse click (button 0) or touch
     if (e.button !== undefined && e.button !== 0) return;
     
-    isDrawing = true;
     const coords = getCoordinates(e);
+
+    // If select tool is active, handle selection and handles dragging
+    if (currentTool === 'select') {
+      const handleSize = 8;
+      
+      // Calculate handles screen positions if a shape is selected
+      if (selectedShape) {
+        const bounds = getShapeBounds(selectedShape);
+        const localHandles = {
+          tl: { x: bounds.minX, y: bounds.minY },
+          tr: { x: bounds.maxX, y: bounds.minY },
+          br: { x: bounds.maxX, y: bounds.maxY },
+          bl: { x: bounds.minX, y: bounds.maxY },
+          tm: { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY },
+          bm: { x: (bounds.minX + bounds.maxX) / 2, y: bounds.maxY },
+          lm: { x: bounds.minX, y: (bounds.minY + bounds.maxY) / 2 },
+          rm: { x: bounds.maxX, y: (bounds.minY + bounds.maxY) / 2 },
+          rot: { x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY - 24 }
+        };
+        
+        const screenHandles = {};
+        for (const key in localHandles) {
+          screenHandles[key] = localToScreen(localHandles[key].x, localHandles[key].y, selectedShape);
+        }
+        
+        // Check handle hits
+        let clickedHandle = null;
+        for (const key in screenHandles) {
+          const dist = Math.hypot(coords.x - screenHandles[key].x, coords.y - screenHandles[key].y);
+          if (dist < handleSize) {
+            clickedHandle = key;
+            break;
+          }
+        }
+        
+        if (clickedHandle) {
+          activeHandle = clickedHandle;
+          dragStartMouse = { x: coords.x, y: coords.y };
+          dragStartShapeData = JSON.parse(JSON.stringify(selectedShape));
+          isDrawing = true;
+          return;
+        }
+        
+        // Check translation hit inside shape
+        const localClick = getLocalCoordinates(coords.x, coords.y, selectedShape);
+        if (localClick.x >= bounds.minX - 10 && localClick.x <= bounds.maxX + 10 &&
+            localClick.y >= bounds.minY - 10 && localClick.y <= bounds.maxY + 10) {
+          activeHandle = 'move';
+          dragStartMouse = { x: coords.x, y: coords.y };
+          dragStartShapeData = JSON.parse(JSON.stringify(selectedShape));
+          isDrawing = true;
+          return;
+        }
+      }
+      
+      // Search for any shape to select
+      const activeTab = tabs.find(t => t.id === activeTabId);
+      if (activeTab) {
+        const tolerance = 15;
+        let foundShape = null;
+        for (let i = activeTab.shapes.length - 1; i >= 0; i--) {
+          const shape = activeTab.shapes[i];
+          const localCoords = getLocalCoordinates(coords.x, coords.y, shape);
+          let hit = false;
+          
+          if (shape.type === 'pencil' || shape.type === 'eraser-area') {
+            for (let p = 0; p < shape.points.length; p++) {
+              const dist = Math.hypot(localCoords.x - shape.points[p].x, localCoords.y - shape.points[p].y);
+              if (dist < tolerance + shape.size / 2) {
+                hit = true;
+                break;
+              }
+            }
+          } else if (['line', 'rectangle', 'circle', 'triangle', 'curve', 'polygon'].includes(shape.type)) {
+            const bounds = getShapeBounds(shape);
+            if (localCoords.x >= bounds.minX - tolerance && localCoords.x <= bounds.maxX + tolerance &&
+                localCoords.y >= bounds.minY - tolerance && localCoords.y <= bounds.maxY + tolerance) {
+              hit = true;
+            }
+          }
+          
+          if (hit) {
+            foundShape = shape;
+            break;
+          }
+        }
+        
+        if (foundShape) {
+          selectedShape = foundShape;
+          activeHandle = 'move'; // Start moving immediately
+          dragStartMouse = { x: coords.x, y: coords.y };
+          dragStartShapeData = JSON.parse(JSON.stringify(selectedShape));
+          isDrawing = true;
+          redrawCanvas();
+          return;
+        }
+      }
+      
+      // Clicked blank space, deselect
+      selectedShape = null;
+      activeHandle = null;
+      redrawCanvas();
+      return;
+    }
+    
+    isDrawing = true;
     lastX = coords.x;
     lastY = coords.y;
     prevMidX = coords.x;
@@ -769,6 +1114,65 @@ document.addEventListener('DOMContentLoaded', () => {
     
     const coords = getCoordinates(e);
     
+    // Process handle dragging or translation
+    if (selectedShape && activeHandle) {
+      const dx = coords.x - dragStartMouse.x;
+      const dy = coords.y - dragStartMouse.y;
+      
+      if (activeHandle === 'move') {
+        selectedShape.tx = dragStartShapeData.tx + dx;
+        selectedShape.ty = dragStartShapeData.ty + dy;
+      } else if (activeHandle === 'rot') {
+        const cx = selectedShape.cx + dragStartShapeData.tx;
+        const cy = selectedShape.cy + dragStartShapeData.ty;
+        const startAngle = Math.atan2(dragStartMouse.y - cy, dragStartMouse.x - cx);
+        const currentAngle = Math.atan2(coords.y - cy, coords.x - cx);
+        selectedShape.rotation = dragStartShapeData.rotation + (currentAngle - startAngle);
+      } else {
+        // Handle resizing/stretching
+        const angle = dragStartShapeData.rotation || 0;
+        const cos = Math.cos(-angle);
+        const sin = Math.sin(-angle);
+        const ldx = dx * cos - dy * sin;
+        const ldy = dx * sin + dy * cos;
+        
+        const bounds = getShapeBounds(selectedShape);
+        const w = Math.max(1, bounds.maxX - bounds.minX);
+        const h = Math.max(1, bounds.maxY - bounds.minY);
+        
+        const scaleFactorX = ldx / w;
+        const scaleFactorY = ldy / h;
+        
+        if (activeHandle === 'rm') {
+          selectedShape.scaleX = Math.max(0.1, dragStartShapeData.scaleX + scaleFactorX * 2);
+        } else if (activeHandle === 'lm') {
+          selectedShape.scaleX = Math.max(0.1, dragStartShapeData.scaleX - scaleFactorX * 2);
+        } else if (activeHandle === 'bm') {
+          selectedShape.scaleY = Math.max(0.1, dragStartShapeData.scaleY + scaleFactorY * 2);
+        } else if (activeHandle === 'tm') {
+          selectedShape.scaleY = Math.max(0.1, dragStartShapeData.scaleY - scaleFactorY * 2);
+        } else if (activeHandle === 'br') {
+          const s = Math.max(0.1, 1 + scaleFactorX * 2);
+          selectedShape.scaleX = dragStartShapeData.scaleX * s;
+          selectedShape.scaleY = dragStartShapeData.scaleY * s;
+        } else if (activeHandle === 'tl') {
+          const s = Math.max(0.1, 1 - scaleFactorX * 2);
+          selectedShape.scaleX = dragStartShapeData.scaleX * s;
+          selectedShape.scaleY = dragStartShapeData.scaleY * s;
+        } else if (activeHandle === 'tr') {
+          const s = Math.max(0.1, 1 + scaleFactorX * 2);
+          selectedShape.scaleX = dragStartShapeData.scaleX * s;
+          selectedShape.scaleY = dragStartShapeData.scaleY * s;
+        } else if (activeHandle === 'bl') {
+          const s = Math.max(0.1, 1 - scaleFactorX * 2);
+          selectedShape.scaleX = dragStartShapeData.scaleX * s;
+          selectedShape.scaleY = dragStartShapeData.scaleY * s;
+        }
+      }
+      redrawCanvas();
+      return;
+    }
+    
     if ((currentTool === 'pencil' || currentTool === 'eraser-area') && activeStroke) {
       activeStroke.points.push({ x: coords.x, y: coords.y });
       redrawCanvas();
@@ -796,9 +1200,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (isDrawing) {
       isDrawing = false;
+      if (activeHandle) {
+        activeHandle = null;
+        saveState();
+        redrawCanvas();
+        return;
+      }
       if (activeStroke) {
         const activeTab = tabs.find(t => t.id === activeTabId);
         if (activeTab) {
+          // Compute center for matrix transformation
+          const bounds = getShapeBounds(activeStroke);
+          activeStroke.cx = (bounds.minX + bounds.maxX) / 2;
+          activeStroke.cy = (bounds.minY + bounds.maxY) / 2;
+          activeStroke.tx = 0;
+          activeStroke.ty = 0;
+          activeStroke.scaleX = 1;
+          activeStroke.scaleY = 1;
+          activeStroke.rotation = 0;
+          
           activeTab.shapes.push(activeStroke);
         }
         activeStroke = null;
@@ -812,6 +1232,70 @@ document.addEventListener('DOMContentLoaded', () => {
   canvas.addEventListener('mousedown', startDrawing);
   canvas.addEventListener('mousemove', performDrawing);
   window.addEventListener('mouseup', stopDrawing);
+
+  // Double-click to select shape handler
+  canvas.addEventListener('dblclick', (e) => {
+    if (currentTool === 'eraser-area' || currentTool === 'eraser-shape') return;
+    
+    const activeTab = tabs.find(t => t.id === activeTabId);
+    if (!activeTab) return;
+    
+    // Clean up accidental clicks (pencil paths with <= 2 points) from the double-click sequence
+    for (let k = 0; k < 2; k++) {
+      if (activeTab.shapes.length === 0) break;
+      const lastShape = activeTab.shapes[activeTab.shapes.length - 1];
+      if (lastShape.type === 'pencil' && lastShape.points && lastShape.points.length <= 2) {
+        activeTab.shapes.pop();
+        if (undoStack.length > 1) undoStack.pop();
+      }
+    }
+
+    const coords = getCoordinates(e);
+    const tolerance = 15;
+    let foundShape = null;
+    
+    // Traverse shapes from top to bottom (newest first)
+    for (let i = activeTab.shapes.length - 1; i >= 0; i--) {
+      const shape = activeTab.shapes[i];
+      const localCoords = getLocalCoordinates(coords.x, coords.y, shape);
+      let hit = false;
+      
+      if (shape.type === 'pencil' || shape.type === 'eraser-area') {
+        for (let p = 0; p < shape.points.length; p++) {
+          const dist = Math.hypot(localCoords.x - shape.points[p].x, localCoords.y - shape.points[p].y);
+          if (dist < tolerance + shape.size / 2) {
+            hit = true;
+            break;
+          }
+        }
+      } else if (['line', 'rectangle', 'circle', 'triangle', 'curve', 'polygon'].includes(shape.type)) {
+        const bounds = getShapeBounds(shape);
+        if (localCoords.x >= bounds.minX - tolerance && localCoords.x <= bounds.maxX + tolerance &&
+            localCoords.y >= bounds.minY - tolerance && localCoords.y <= bounds.maxY + tolerance) {
+          hit = true;
+        }
+      }
+      
+      if (hit) {
+        foundShape = shape;
+        break;
+      }
+    }
+    
+    if (foundShape) {
+      selectedShape = foundShape;
+      currentTool = 'select';
+      
+      if (toolSelect) toolSelect.classList.add('active');
+      toolPencil.classList.remove('active');
+      toolEraserArea.classList.remove('active');
+      toolEraserShape.classList.remove('active');
+      shapeSelectBtns.forEach(b => b.classList.remove('active'));
+      
+      updateCanvasStyle();
+      redrawCanvas();
+    }
+  });
 
   // Touch Handlers
   canvas.addEventListener('touchstart', startDrawing);
@@ -829,9 +1313,30 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  if (toolSelect) {
+    toolSelect.addEventListener('click', () => {
+      currentTool = 'select';
+      toolSelect.classList.add('active');
+      toolPencil.classList.remove('active');
+      toolEraserArea.classList.remove('active');
+      toolEraserShape.classList.remove('active');
+      shapeSelectBtns.forEach(b => b.classList.remove('active'));
+      if (shapesDropdownTrigger) {
+        shapesDropdownTrigger.querySelector('.shape-icon-preview').textContent = '📐';
+        shapesDropdownTrigger.querySelector('span:not(.shape-icon-preview)').textContent = 'Shapes';
+      }
+      updateCanvasStyle();
+      updateBrushSizePreview();
+      updateSidesVisibility();
+    });
+  }
+
   toolPencil.addEventListener('click', () => {
+    selectedShape = null;
+    activeHandle = null;
     currentTool = 'pencil';
     toolPencil.classList.add('active');
+    if (toolSelect) toolSelect.classList.remove('active');
     toolEraserArea.classList.remove('active');
     toolEraserShape.classList.remove('active');
     shapeSelectBtns.forEach(b => b.classList.remove('active'));
@@ -842,11 +1347,15 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCanvasStyle();
     updateBrushSizePreview();
     updateSidesVisibility();
+    redrawCanvas();
   });
 
   toolEraserArea.addEventListener('click', () => {
+    selectedShape = null;
+    activeHandle = null;
     currentTool = 'eraser-area';
     toolEraserArea.classList.add('active');
+    if (toolSelect) toolSelect.classList.remove('active');
     toolEraserShape.classList.remove('active');
     toolPencil.classList.remove('active');
     shapeSelectBtns.forEach(b => b.classList.remove('active'));
@@ -857,11 +1366,15 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCanvasStyle();
     updateBrushSizePreview();
     updateSidesVisibility();
+    redrawCanvas();
   });
 
   toolEraserShape.addEventListener('click', () => {
+    selectedShape = null;
+    activeHandle = null;
     currentTool = 'eraser-shape';
     toolEraserShape.classList.add('active');
+    if (toolSelect) toolSelect.classList.remove('active');
     toolEraserArea.classList.remove('active');
     toolPencil.classList.remove('active');
     shapeSelectBtns.forEach(b => b.classList.remove('active'));
@@ -872,13 +1385,17 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCanvasStyle();
     updateBrushSizePreview();
     updateSidesVisibility();
+    redrawCanvas();
   });
 
   shapeSelectBtns.forEach(btn => {
     btn.addEventListener('click', () => {
+      selectedShape = null;
+      activeHandle = null;
       currentTool = btn.dataset.shape;
       
       toolPencil.classList.remove('active');
+      if (toolSelect) toolSelect.classList.remove('active');
       toolEraserArea.classList.remove('active');
       toolEraserShape.classList.remove('active');
       shapeSelectBtns.forEach(b => b.classList.remove('active'));
@@ -893,14 +1410,18 @@ document.addEventListener('DOMContentLoaded', () => {
       updateCanvasStyle();
       updateBrushSizePreview();
       updateSidesVisibility();
+      redrawCanvas();
     });
   });
 
   colorSwatches.forEach(swatch => {
     swatch.addEventListener('click', () => {
-      if (currentTool === 'eraser-area' || currentTool === 'eraser-shape') {
+      if (currentTool === 'eraser-area' || currentTool === 'eraser-shape' || currentTool === 'select') {
+        selectedShape = null;
+        activeHandle = null;
         currentTool = 'pencil';
         toolPencil.classList.add('active');
+        if (toolSelect) toolSelect.classList.remove('active');
         toolEraserArea.classList.remove('active');
         toolEraserShape.classList.remove('active');
       }
@@ -916,13 +1437,17 @@ document.addEventListener('DOMContentLoaded', () => {
       updateCanvasStyle();
       updateBrushSizePreview();
       updateSidesVisibility();
+      redrawCanvas();
     });
   });
 
   colorPicker.addEventListener('input', (e) => {
-    if (currentTool === 'eraser-area' || currentTool === 'eraser-shape') {
+    if (currentTool === 'eraser-area' || currentTool === 'eraser-shape' || currentTool === 'select') {
+      selectedShape = null;
+      activeHandle = null;
       currentTool = 'pencil';
       toolPencil.classList.add('active');
+      if (toolSelect) toolSelect.classList.remove('active');
       toolEraserArea.classList.remove('active');
       toolEraserShape.classList.remove('active');
     }
@@ -935,6 +1460,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCanvasStyle();
     updateBrushSizePreview();
     updateSidesVisibility();
+    redrawCanvas();
   });
 
   brushSizeSlider.addEventListener('input', (e) => {

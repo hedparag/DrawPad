@@ -866,7 +866,7 @@ button, input {
 }
 
 #paint-canvas {
-  background-color: var(--canvas-white);
+  background-color: var(--canvas-green);
   border-radius: 0;
   box-shadow: none;
   cursor: crosshair;
